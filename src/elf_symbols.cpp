@@ -101,11 +101,13 @@ Status load_symbol_table(const dl_phdr_info& info, ElfSymbolTable* out) noexcept
             case DT_STRTAB:
                 strtab = d->d_un.d_ptr;
                 break;
+            // d_val is *signed* in bionic's 32-bit Elf32_Dyn but unsigned in Elf64_Dyn, so
+            // convert explicitly (found by the armeabi-v7a CI build, -Wsign-conversion).
             case DT_STRSZ:
-                strsz = d->d_un.d_val;
+                strsz = static_cast<std::uintptr_t>(d->d_un.d_val);
                 break;
             case DT_SYMENT:
-                syment = d->d_un.d_val;
+                syment = static_cast<std::uintptr_t>(d->d_un.d_val);
                 break;
             case DT_HASH:
                 sysv_hash = d->d_un.d_ptr;
