@@ -37,7 +37,9 @@ could not be reached by any client.
 
 ## Pending (needs a device)
 
-- That `find_module` (`dl_iterate_phdr`) finds `libBaldursGate.so` while that library is still being
-  loaded, i.e. when a dependency's constructor runs the client init. Statically, `dl_iterate_phdr` reports
-  mapped libraries, but this was not observed.
-- That the game library's pages can be made writable under Android's SELinux policy (ADR-0003).
+- ~~That `find_module` (`dl_iterate_phdr`) finds `libBaldursGate.so` while that library is still being
+  loaded.~~ Observed on a device (BG:EE 2.7.3.2, arm64-v8a): the hook on `CTlkTable::AddTlkFile` was
+  resolved and installed from the dependency's constructor ([ADR-0005](0005-keep-exec-while-patching.md)
+  fact 2). Other games and ABIs remain pending.
+- ~~That the game library's pages can be made writable under Android's SELinux policy.~~ See
+  [ADR-0005](0005-keep-exec-while-patching.md): yes, provided execute is never removed.

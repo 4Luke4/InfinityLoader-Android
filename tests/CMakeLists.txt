@@ -9,9 +9,9 @@
 #   * IL_QEMU_STATIC_TESTS (Android toolchain, arm64-v8a): ONLY the two tests that exercise
 #     AArch64 code, linked statically so `qemu-aarch64` can run them on an x86_64 machine.
 #     See tools/run_qemu_tests.sh.
-set(il_tests arm64_insn)
+set(il_tests arm64_insn page_protection)
 if(IL_QEMU_STATIC_TESTS)
-    set(il_tests arm64_insn hook_aarch64)
+    set(il_tests arm64_insn page_protection hook_aarch64)
 else()
     list(APPEND il_tests pattern elf_symbols loader)
     if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
