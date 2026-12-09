@@ -111,6 +111,8 @@
             IL_NDK_VERSION = ndkVersion;
 
             shellHook = shellHook + ''
+              # apksigner and zipalign live in the SDK build-tools directory.
+              export PATH="$ANDROID_SDK_ROOT/build-tools/${buildToolsVersion}:$PATH"
               echo "InfinityLoader-Android dev shell (NDK $IL_NDK_VERSION)"
             '';
           };
