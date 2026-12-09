@@ -1,0 +1,11 @@
+# Ruff configuration (lint + format) for the Python tooling under tools/.
+line-length = 120
+target-version = "py311"
+extend-exclude = ["build", "apk"]
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4"]
+
+[lint.per-file-ignores]
+# The tests add tools/ to sys.path before importing the module under test.
+"tools/tests/*" = ["E402"]
