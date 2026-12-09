@@ -1,0 +1,59 @@
+// hk - git hook manager configuration. https://hk.jdx.dev
+//
+// The same steps run locally (pre-commit / commit-msg hooks installed by the nix
+// dev shell) and in CI (`hk check --all`), so a green local run means a green CI
+// run. The Pkl schema package below is pinned to the hk version in nixpkgs (see
+// flake.lock); bump both together.
+amends "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Config.pkl"
+import "package://github.com/jdx/hk/releases/download/v2.14.0/hk@2.14.0#/Builtins.pkl"
+
+local linters = new Mapping<String, Step | Group> {
+  // ---- Generic hygiene ------------------------------------------------------
+  ["newlines"] = Builtins.newlines
+  ["trailing-whitespace"] = (Builtins.trailing_whitespace) {
+    // Markdown uses two trailing spaces for hard line breaks (see .editorconfig).
+    exclude = List("**/*.md")
+  }
+  ["check-merge-conflict"] = Builtins.check_merge_conflict
+  ["detect-private-key"] = Builtins.detect_private_key
+  ["check-added-large-files"] = Builtins.check_added_large_files
+
+  // ---- Project policy -------------------------------------------------------
+  // Game files and signing material must never enter the repository.
+  ["no-binaries"] = new Step {
+    glob = "**/*"
+    check = "tools/check_no_binaries.sh {{files}}"
+  }
+
+  // ---- Languages ------------------------------------------------------------
+  ["clang-format"] = Builtins.clang_format
+  ["ruff"] = Builtins.ruff
+  ["ruff-format"] = Builtins.ruff_format
+  ["shellcheck"] = Builtins.shellcheck
+  ["yamllint"] = Builtins.yamllint
+  ["actionlint"] = Builtins.actionlint
+}
+
+hooks {
+  ["pre-commit"] {
+    fix = true
+    stash = "git"
+    steps = linters
+  }
+  // Validate the commit message against Conventional Commits 1.0.0. Dependabot
+  // commits are exempt in CI (see .github/workflows/commitlint.yml); they already
+  // follow the convention through `commit-message.prefix` in dependabot.yml.
+  ["commit-msg"] {
+    steps {
+      ["conventional-commit"] = Builtins.check_conventional_commit
+    }
+  }
+  // The same set CI runs.
+  ["check"] {
+    steps = linters
+  }
+  ["fix"] {
+    fix = true
+    steps = linters
+  }
+}
