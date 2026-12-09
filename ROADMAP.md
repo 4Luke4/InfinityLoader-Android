@@ -15,8 +15,10 @@ against the game libraries before dependent work starts (this project does not g
 1. ❓ Confirm the loader is picked up through a `DT_NEEDED` patch on a real device for all five games,
    and that the games still start after re-signing (Play licensing is present, see ADR-0001).
 2. ⬜ Logcat-only "hello" module proving the constructor runs before the engine initialises.
-3. ⬜ Run the resolver against the real `libBaldursGate.so` of every game: report which candidate hook
-   targets are exported (tier 1) and which need patterns (tier 2).
+3. 🚧 Run the resolver against the real `libBaldursGate.so` of every game: report which candidate hook
+   targets are exported (tier 1) and which need patterns (tier 2). First result: the `dialog.tlk` target
+   `CTlkTable::AddTlkFile` is exported on all four ABIs (ADR-0002); the four 2.7.3.2 games share one
+   byte-identical library per ABI.
 
 ## Milestone 2 - hooks
 
