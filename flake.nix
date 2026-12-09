@@ -63,43 +63,54 @@
             platformVersions = [ ];
           };
           sdkRoot = "${android.androidsdk}/libexec/android-sdk";
+
+          # Tools needed to lint and to run the Python tests. Shared by both shells.
+          lintTools = with pkgs; [
+            python3
+            hk
+            pkl
+            actionlint
+            shellcheck
+            ruff
+            clang-tools
+            yamllint
+            git
+            gh
+          ];
+
+          shellHook = ''
+            # Point git at the Conventional Commits template and the hk hooks,
+            # but only inside a real checkout.
+            if git rev-parse --git-dir >/dev/null 2>&1; then
+              git config --local commit.template .gitmessage
+              hk install >/dev/null 2>&1 || true
+            fi
+          '';
         in
         {
+          # Small shell (no Android SDK, ~100 MB): used by the lint CI job so it
+          # never has to download the NDK.
+          lint = pkgs.mkShell {
+            packages = lintTools;
+            inherit shellHook;
+          };
+
           default = pkgs.mkShell {
-            packages = with pkgs; [
-              # Build
+            packages = lintTools ++ (with pkgs; [
               cmake
               ninja
               gcc # host compiler for the unit tests
               android.androidsdk
               jdk17_headless # required by apksigner
               patchelf
-              # Scripting
-              python3
-              # Lint / hooks
-              hk
-              pkl
-              actionlint
-              shellcheck
-              ruff
-              clang-tools
-              yamllint
-              git
-              gh
-            ];
+            ]);
 
             ANDROID_SDK_ROOT = sdkRoot;
             ANDROID_HOME = sdkRoot;
             ANDROID_NDK_ROOT = "${sdkRoot}/ndk/${ndkVersion}";
             IL_NDK_VERSION = ndkVersion;
 
-            shellHook = ''
-              # Point git at the Conventional Commits template and the hk hooks,
-              # but only inside a real checkout.
-              if [ -d .git ] || git rev-parse --git-dir >/dev/null 2>&1; then
-                git config --local commit.template .gitmessage
-                hk install >/dev/null 2>&1 || true
-              fi
+            shellHook = shellHook + ''
               echo "InfinityLoader-Android dev shell (NDK $IL_NDK_VERSION)"
             '';
           };
