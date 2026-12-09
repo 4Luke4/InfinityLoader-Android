@@ -381,7 +381,10 @@ def find_adrp_xrefs(code: bytes, base: int, lo: int, hi: int) -> Iterator[XRef]:
 
 
 def cmd_symbols(lib: MemfdFile, args: argparse.Namespace) -> int:
-    out = run_tool("llvm-readelf", ["--dyn-syms", "-W", "--demangle"], lib)
+    # `--mangled` prints the raw Itanium-ABI names: the exact strings that the resolver's
+    # resolve_symbol() must be given (a demangler merges constructor variants such as C1/C2).
+    demangle = [] if args.mangled else ["--demangle"]
+    out = run_tool("llvm-readelf", ["--dyn-syms", "-W", *demangle], lib)
     rx = re.compile(args.regex)
     shown = 0
     for line in out.splitlines():
@@ -507,6 +510,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("symbols", help="list exported symbols matching REGEX (demangled)")
     p.add_argument("regex")
     p.add_argument("--functions", action="store_true", help="only FUNC symbols")
+    p.add_argument("--mangled", action="store_true", help="print and match raw (mangled) names")
 
     p = sub.add_parser("relocs", help="list dynamic relocations matching REGEX (e.g. a hex address or symbol)")
     p.add_argument("regex")

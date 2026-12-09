@@ -11,6 +11,7 @@
 
 #include <cstring>
 
+#include "infinityloader/loader_api.h"
 #include "infinityloader/log.h"
 #include "infinityloader/status.h"
 #include "version.h"
@@ -31,7 +32,9 @@ Module g_modules[kMaxModules];
 int g_module_count = 0;
 bool g_started = false;
 
-const il_host_info g_host = {IL_ABI_VERSION, IL_VERSION_STRING};
+// `api` is filled in by il_loader_start() before any module runs (host_api() is a function call, so
+// it cannot be part of the constant initialiser).
+il_host_info g_host = {IL_ABI_VERSION, IL_VERSION_STRING, nullptr};
 
 void run_module(Module& module) {
     if (module.initialised) return;
@@ -69,6 +72,7 @@ int32_t il_register_module(const char* name, il_module_init_fn init) {
 int32_t il_loader_start(void) {
     if (g_started) return 0;
     g_started = true;
+    g_host.api = il::host_api();
     IL_LOGI("InfinityLoader %s starting (ABI %d)", IL_VERSION_STRING, IL_ABI_VERSION);
     for (int i = 0; i < g_module_count; ++i) run_module(g_modules[i]);
     return 0;

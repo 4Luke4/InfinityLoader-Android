@@ -77,5 +77,35 @@ int main() {
     CHECK(il::install_hook(request, &handle) == il::Status::InvalidArgument);
     CHECK(il::remove_hook(0) == il::Status::InvalidArgument);
 
+    // ---- C ABI service table (il_api) ----
+    CHECK(g_seen_host != nullptr && g_seen_host->api != nullptr);
+    const il_api* api = g_seen_host != nullptr ? g_seen_host->api : nullptr;
+    if (api != nullptr) {
+        CHECK(api->size == sizeof(il_api));
+        CHECK(api->resolve_symbol != nullptr && api->install_hook != nullptr);
+
+        // Argument validation must come back as codes, never crash.
+        void* addr = nullptr;
+        size_t sym_size = 0;
+        const auto invalid = static_cast<int32_t>(il::Status::InvalidArgument);
+        CHECK(api->resolve_symbol(nullptr, "strlen", &addr, &sym_size) == invalid);
+        CHECK(api->resolve_symbol("libc.so.6", nullptr, &addr, &sym_size) == invalid);
+        CHECK(api->resolve_symbol("libc.so.6", "strlen", nullptr, &sym_size) == invalid);
+        CHECK(api->install_hook(nullptr, nullptr, 0, nullptr, nullptr, nullptr) == invalid);
+        uint32_t h = 123;
+        CHECK(api->install_hook("dummy", reinterpret_cast<void*>(&dummy_target), 0,
+                                reinterpret_cast<void*>(&dummy_replacement), &original, &h) != 0);
+        CHECK(h == 123 || h == 0);  // an error never hands out a live handle
+        CHECK(api->install_hook("dummy", reinterpret_cast<void*>(&dummy_target), 0,
+                                reinterpret_cast<void*>(&dummy_replacement), &original,
+                                nullptr) == invalid);
+
+        // Status mapping: a missing module is NotFound, with `size` left alone.
+        sym_size = 77;
+        CHECK(api->resolve_symbol("no_such_library.so", "strlen", &addr, &sym_size) ==
+              static_cast<int32_t>(il::Status::NotFound));
+        CHECK(sym_size == 77);
+    }
+
     return TEST_MAIN_RETURN();
 }

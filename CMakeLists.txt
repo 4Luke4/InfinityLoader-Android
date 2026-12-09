@@ -51,6 +51,7 @@ add_library(infinityloader_core STATIC
     src/hook_backend_x86_64.cpp
     src/hook_backend_x86.cpp
     src/hook_backend_unknown.cpp
+    src/loader_api.cpp
     src/loader.cpp)
 target_include_directories(infinityloader_core
     PUBLIC include

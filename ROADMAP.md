@@ -29,6 +29,10 @@ against the game libraries before dependent work starts (this project does not g
 6. ⬜ x86_64 and x86 backends (emulators / Chromebooks).
 7. ⬜ Data-driven target tables per game version (symbols and patterns, no addresses).
 
+- ✅ Client service table (C ABI 2) so EEex-Android can resolve symbols and install hooks
+  ([ADR-0004](docs/adr/0004-client-api-table.md)). ❓ Still to confirm on a device: module lookup while the game
+  library is loading.
+
 ## Milestone 3 - Lua
 
 8. ❓ Identify the engine's embedded Lua version from its 139 exported `lua_*`/`luaL_*` symbols and decide

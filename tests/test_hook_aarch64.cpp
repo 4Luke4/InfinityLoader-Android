@@ -32,6 +32,7 @@
 #include "check.h"
 #include "infinityloader/arm64_insn.h"
 #include "infinityloader/hook.h"
+#include "infinityloader/loader.h"
 
 // ---- Assembly targets ------------------------------------------------------------------
 // IL_FN_BEGIN/IL_FN_END bracket one function: own section, 64 KiB aligned, an exported
@@ -348,11 +349,34 @@ void test_refusals() {
     munmap(far_thunk, static_cast<std::size_t>(sysconf(_SC_PAGESIZE)));
 }
 
+// The same hook, installed through the C ABI service table that clients (EEex-Android) use.
+void test_install_through_c_abi() {
+    CHECK(il_register_module("hook_test_client", [](const il_host_info* host) -> int32_t {
+              CHECK(host->abi_version == IL_ABI_VERSION);
+              CHECK(host->api != nullptr && host->api->size >= sizeof(il_api));
+              auto* target = reinterpret_cast<void*>(&il_t_pcrel_near);
+              const std::size_t size = size_of(target, il_t_pcrel_near_end);
+              uint32_t handle = 0;
+              // The trampoline address is stored in g_orig_near before the patch becomes visible.
+              const int32_t rc = host->api->install_hook("pcrel_near_c_abi", target, size,
+                                                         reinterpret_cast<void*>(&repl_near),
+                                                         &g_orig_near, &handle);
+              CHECK(rc == 0);
+              CHECK(handle != 0);
+              CHECK(il_t_pcrel_near(5) == 5 + 0x2000 + kAdded);
+              CHECK(il::remove_hook(handle) == il::Status::Ok);
+              CHECK(il_t_pcrel_near(5) == 5 + 0x2000);
+              return 0;
+          }) == 0);
+    CHECK(il_loader_start() == 0);  // runs the client above through the real host table
+}
+
 }  // namespace
 
 int main() {
     test_near_hook_with_pc_relative_prologue();
     test_far_hook_relocates_adr_ldr_and_cbz();
     test_refusals();
+    test_install_through_c_abi();
     return TEST_MAIN_RETURN();
 }

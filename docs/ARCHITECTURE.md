@@ -26,6 +26,7 @@ load. This document describes the layers; the reasoning behind the mechanism is 
 | ELF dynamic symbol reader (`DT_HASH` + `DT_GNU_HASH`) | `elf_symbols.h` | implemented, tested against a real mapped image |
 | Resolver (module lookup, symbol, unique pattern) | `resolver.h` | implemented, tested against libc on the host; **not yet run against the game** |
 | Module registry / C ABI | `loader.h` | implemented, unit-tested |
+| Client service table (`il_api`: resolve + hook, ABI 2) | `loader.h`, `loader_api.cpp` | implemented, host + qemu tested (ADR-0004) |
 | Hook engine front-end | `hook.h` | argument validation implemented |
 | AArch64 instruction relocator | `arm64_insn.h` | implemented, unit-tested on every host (golden encodings + fuzz) |
 | Hook backend: AArch64 | `hook_backend_aarch64.cpp` | implemented; run under qemu-user in CI ([ADR-0003](adr/0003-aarch64-hook-backend.md)); **not yet run on a device** |

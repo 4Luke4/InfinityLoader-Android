@@ -13,8 +13,8 @@
 [![Built with Nix](https://img.shields.io/badge/built%20with-Nix-5277C3?logo=nixos&logoColor=white)](https://nixos.org)
 
 > **Status: early scaffold.** The loader's plumbing (symbol/pattern resolution, module registry, build,
-> CI, release automation) exists and is tested on a host machine. **No hook is implemented and
-> nothing has been run on a device yet.** See [ROADMAP.md](ROADMAP.md) for the honest picture.
+> CI, release automation) exists and is tested on a host machine. The AArch64 hook backend and the client
+> service table exist and run under qemu-user; **nothing has been run on a device yet.** See [ROADMAP.md](ROADMAP.md) for the honest picture.
 
 InfinityLoader-Android is an **original, native Android implementation** of the role that
 [InfinityLoader](https://github.com/Bubb13/InfinityLoader) plays on Windows: a small shared library
