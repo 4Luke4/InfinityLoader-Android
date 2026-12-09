@@ -6,5 +6,5 @@
   `.gitmessage` and `CONTRIBUTING.md`.
 - `build_android.sh` / `verify_android_lib.sh`: 4-ABI build and structural verification. Failing checks
   must say *which* property failed.
-- `check_no_binaries.sh`: hk hook that blocks game/binary artifacts.
+- `check_no_binaries.sh`: hk hook that blocks game/binary artifacts. `check_hk_version.sh`: CI guard that `hk.pkl`'s pinned schema equals the hk binary.
 - Shell scripts must pass `shellcheck`; Python must pass `ruff` (config in `ruff.toml`).

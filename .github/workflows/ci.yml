@@ -75,6 +75,8 @@ jobs:
       - uses: ./.github/actions/setup-nix
         with:
           shell: lint
+      - name: hk binary matches the schema pinned in hk.pkl
+        run: nix develop .#lint -c tools/check_hk_version.sh
       - name: Run all hk checks
         run: nix develop .#lint -c hk check --all
       - name: How to reproduce

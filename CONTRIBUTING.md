@@ -78,8 +78,13 @@ Keep commits small and reviewable; one logical change each.
 
 ## 7. Dependencies and Dependabot
 
-Dependabot updates GitHub Actions and the Nix flake weekly, waiting 3 days after each release. Patch
-and minor updates are merged automatically once every check is green; majors wait for a human.
+Dependabot proposes GitHub Actions and Nix flake updates weekly, waiting 3 days after each release.
+`dependabot-automerge.yml` merges a PR automatically **only if** every check is green **and** the
+Dependabot commit message carries `update-type: version-update:semver-patch` or `semver-minor` for every
+dependency. Majors, PRs without that metadata (we have not verified that `flake.lock` bumps carry it, so
+assume they do not and expect to merge them by hand), and PRs labelled `no-automerge` wait for a human.
+hk and its schema are pinned together: when a flake bump changes hk, update both package URLs in
+`hk.pkl` (CI's *hk binary matches the schema* step says so).
 
 - To **pin** something (stop Dependabot proposing it), add an `ignore:` entry for it in
   `.github/dependabot.yml` with a comment saying why and when to revisit.
