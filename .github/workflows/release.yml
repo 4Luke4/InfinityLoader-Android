@@ -1,0 +1,186 @@
+name: Release
+
+# Two-step, reviewable release process (run from the Actions tab, on `main`):
+#
+#   1. mode=prepare  Computes the next SemVer version from the Conventional Commits
+#                    since the last stable tag, rewrites VERSION and CHANGELOG.md,
+#                    and opens a "chore(release): vX.Y.Z" pull request. Humans review
+#                    and merge it, so VERSION, CHANGELOG.md and the tag can never
+#                    drift apart.
+#   2. mode=publish  After that PR is merged: verifies VERSION/CHANGELOG are in sync,
+#                    that CI passed for this exact commit and that the tag does not
+#                    exist, builds libInfinityLoader.so for every ABI, refuses to
+#                    attach any APK/AAB/OBB (LICENSE.md section 4), and creates the
+#                    git tag plus the GitHub (pre-)release.
+#
+# `prerelease` selects a pre-release series (alpha/beta/rc); leave it at `none` for a
+# stable release. Both kinds follow SemVer 2.0.0 precedence rules.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "prepare = open the release PR; publish = tag and publish after it is merged"
+        type: choice
+        options: [prepare, publish]
+        required: true
+      prerelease:
+        description: "Pre-release series (only used by mode=prepare)"
+        type: choice
+        options: [none, alpha, beta, rc]
+        default: none
+      bump:
+        description: "Force a bump level instead of deriving it from commits (mode=prepare only)"
+        type: choice
+        options: [auto, patch, minor, major]
+        default: auto
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Open release PR
+    if: inputs.mode == 'prepare'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Require the default branch
+        if: github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
+        run: |
+          echo "::error title=Wrong branch::Releases are prepared from ${{ github.event.repository.default_branch }} only (selected: ${{ github.ref_name }})."
+          exit 1
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # tags and full history are needed to compute the version
+
+      - name: Compute next version
+        id: version
+        env:
+          PRE: ${{ inputs.prerelease }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          args=()
+          [[ "$PRE" != "none" ]] && args+=(--pre "$PRE")
+          [[ "$BUMP" != "auto" ]] && args+=(--bump "$BUMP")
+          version=$(python3 tools/release.py next "${args[@]}")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Next version: $version" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Update VERSION and CHANGELOG.md
+        run: |
+          python3 tools/release.py prepare --version "${{ steps.version.outputs.version }}"
+          python3 tools/release.py check --expect-version "${{ steps.version.outputs.version }}"
+
+      - name: Open the release pull request
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          branch="release/v$VERSION"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git add VERSION CHANGELOG.md
+          git commit -m "chore(release): v$VERSION"
+          git push origin "$branch"
+          gh pr create --base "${{ github.event.repository.default_branch }}" --head "$branch" \
+            --title "chore(release): v$VERSION" \
+            --body "Automated release preparation for **v$VERSION**.
+
+          - \`VERSION\` and \`CHANGELOG.md\` were updated by \`tools/release.py\`.
+          - Review the changelog wording, merge this PR, then run the **Release** workflow with \`mode=publish\`."
+          # PRs created with GITHUB_TOKEN do not trigger pull_request workflows, so
+          # start CI for the PR branch explicitly (workflow_dispatch is allowed).
+          gh workflow run ci.yml --ref "$branch"
+
+  publish:
+    name: Build and publish
+    if: inputs.mode == 'publish'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Require the default branch
+        if: github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
+        run: |
+          echo "::error title=Wrong branch::Publishing is only allowed from ${{ github.event.repository.default_branch }}."
+          exit 1
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Verify VERSION, CHANGELOG and tag state
+        id: meta
+        run: |
+          set -euo pipefail
+          python3 tools/release.py check
+          version=$(tr -d '[:space:]' < VERSION)
+          if [[ "$version" == "0.0.0" ]]; then
+            echo "::error title=Nothing to publish::VERSION is still 0.0.0. Run this workflow with mode=prepare first and merge the PR."
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "::error title=Tag exists::v$version is already tagged. Bump the version with mode=prepare."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-* ]]; then echo "prerelease=true" >> "$GITHUB_OUTPUT"; else echo "prerelease=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Require a green CI run for this exact commit
+        run: |
+          set -euo pipefail
+          ok=$(gh run list --workflow ci.yml --commit "${{ github.sha }}" --json conclusion --jq '[.[] | select(.conclusion == "success")] | length')
+          if [[ "$ok" == "0" ]]; then
+            echo "::error title=No green CI for ${{ github.sha }}::Wait for CI on the merge commit (or re-run it) before publishing."
+            exit 1
+          fi
+
+      - uses: ./.github/actions/setup-nix
+        with:
+          shell: default
+          save-cache: 'false' # CI owns cache saving; releases only read it
+
+      - name: Build and verify all ABIs
+        run: nix develop -c tools/build_android.sh
+
+      - name: Collect release assets
+        id: assets
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            cp "build/android/$abi/libInfinityLoader.so" "dist/libInfinityLoader-$abi.so"
+          done
+          (cd dist && sha256sum ./* > SHA256SUMS)
+          ls -l dist
+          # Independent second guard against shipping game files.
+          python3 tools/release.py check-assets dist/*
+
+      - name: Create tag and GitHub release
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          python3 tools/release.py notes --version "$VERSION" > "$RUNNER_TEMP/notes.md"
+          flags=()
+          [[ "$PRERELEASE" == "true" ]] && flags+=(--prerelease)
+          gh release create "v$VERSION" dist/* \
+            --target "${{ github.sha }}" --title "v$VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"

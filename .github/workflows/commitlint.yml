@@ -1,0 +1,37 @@
+name: Commit messages
+
+# Enforces Conventional Commits 1.0.0 on every commit of a pull request and on the
+# PR title (which becomes the commit subject when squash-merging).
+# Dependabot is exempt: its commits are already shaped by `commit-message.prefix`
+# in dependabot.yml, and its generated bodies must not be re-validated.
+# This workflow needs no Nix, so it costs well under a minute.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: commitlint-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  commitlint:
+    name: Conventional Commits
+    if: github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Validate PR title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: python3 tools/commitlint.py --title "$TITLE"
+      - name: Validate every commit in the PR
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 tools/commitlint.py --range "$BASE..$HEAD"
