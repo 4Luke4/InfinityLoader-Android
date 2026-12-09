@@ -40,6 +40,7 @@ add_library(infinityloader_core STATIC
     src/pattern.cpp
     src/elf_symbols.cpp
     src/resolver.cpp
+    src/arm64_insn.cpp
     src/hook.cpp
     src/hook_backend_aarch64.cpp
     src/hook_backend_arm.cpp
