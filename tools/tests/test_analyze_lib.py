@@ -172,6 +172,13 @@ class XrefTests(unittest.TestCase):
         hits = list(al.find_adrp_xrefs(code, text.addr, RODATA_ADDR + 1, RODATA_ADDR + 2))
         self.assertEqual([h.pc for h in hits], [TEXT_ADDR + 20])
 
+    def test_second_add_on_same_register_is_not_a_hit(self):
+        pc = TEXT_ADDR
+        words = [adrp(1, pc, RODATA_ADDR), add_imm(1, 1, 0x10), add_imm(1, 1, 0x20)]
+        code = struct.pack(f"<{len(words)}I", *words)
+        hits = list(al.find_adrp_xrefs(code, pc, RODATA_ADDR, RODATA_ADDR + 0x100))
+        self.assertEqual([(h.pc, h.target) for h in hits], [(pc + 4, RODATA_ADDR + 0x10)])
+
     def test_xref_window_expires(self):
         pc = TEXT_ADDR
         words = [adrp(1, pc, RODATA_ADDR)] + [NOP] * (al.XREF_WINDOW_INSNS + 1) + [add_imm(1, 1, 0)]

@@ -342,8 +342,10 @@ def find_adrp_xrefs(code: bytes, base: int, lo: int, hi: int) -> Iterator[XRef]:
 
     Two patterns are recognised: ``ADRP+ADD`` (the common one, tracked per destination register inside
     a window of :data:`XREF_WINDOW_INSNS` instructions) and a lone ``ADR`` (used for nearby data).
-    Anything else (ADRP followed by LDR from the GOT, literal pools, ...) is intentionally *not* reported,
-    so a missing hit means "not referenced in this idiom", never a false positive.
+    Anything else (ADRP followed by LDR from the GOT, literal pools, pointer tables, ...) is *not*
+    reported, so a missing hit only means "not referenced through these idioms".  Hits are register
+    tracked, but only ADDs invalidate a pending ADRP: an unrelated ``mov``/``ldr`` that overwrites the
+    register inside the window could in theory yield a false positive, so confirm each hit with ``disasm``.
     """
     pending: dict[int, tuple[int, int]] = {}  # rd -> (page, index of the ADRP)
     count = len(code) // 4
@@ -366,9 +368,9 @@ def find_adrp_xrefs(code: bytes, base: int, lo: int, hi: int) -> Iterator[XRef]:
                 target = hit[0] + imm
                 if lo <= target < hi:
                     yield XRef(pc, target)
-            # A write to rd invalidates a stale ADRP held for that register.
-            if rd != rn:
-                pending.pop(rd, None)
+            # The ADD overwrote its destination, so the page held for that register is stale (this also
+            # stops a second `add xN, xN, #imm` from being reported as page+imm).
+            pending.pop(rd, None)
 
 
 # --------------------------------------------------------------------------------------------
