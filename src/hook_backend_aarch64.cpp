@@ -23,8 +23,10 @@
 //      NEVER writable and executable at the same time, and a page that holds a live
 //      trampoline is never made writable again (hence one page per hook; hooks are installed
 //      once at start-up and number in the tens-hundreds, so this costs a few hundred KiB).
-//   6. PATCH THE TARGET: make its page(s) read+write, store the patch, restore the *original*
-//      protection (looked up in /proc/self/maps, not assumed) and flush the icache.
+//   6. PATCH THE TARGET: add write permission to its page(s) WITHOUT removing execute (see
+//      page_protection.h: SELinux forbids re-adding execute to a modified file mapping), store the
+//      patch, restore the *original* protection (looked up in /proc/self/maps, not assumed) and
+//      flush the icache.
 //
 // WHY THE INSTRUCTION CACHE MUST BE FLUSHED
 //   AArch64 has separate instruction and data caches that are NOT kept coherent for
@@ -40,10 +42,11 @@
 //   before the engine initialises, see hook.h. The trampoline itself takes no locks and
 //   makes no calls.
 //
-// WHAT HAS *NOT* BEEN VERIFIED (see docs/adr/0003-aarch64-hook-backend.md)
-//   Whether Android's SELinux policy lets a targetSdk-36 app make a file-backed page of the
-//   game library writable ("execmod"). This needs a real device; on failure the backend logs
-//   the exact errno and returns Status::SystemError instead of pretending.
+// WHAT IS VERIFIED, AND WHAT IS NOT (docs/adr/0003-aarch64-hook-backend.md, 0005)
+//   Verified on one device (BG:EE 2.7.3.2, Android 14): the sequence in (6) works, and the earlier
+//   "read+write, then back to read+execute" sequence crashed the game. NOT verified: other
+//   devices/ROMs. If making a page writable is refused, the backend logs the exact errno and
+//   returns Status::SystemError with the page untouched.
 #include "infinityloader/hook.h"
 
 #if defined(__aarch64__)
@@ -58,6 +61,7 @@
 
 #include "infinityloader/arm64_insn.h"
 #include "infinityloader/log.h"
+#include "infinityloader/page_protection.h"
 
 namespace il::backend {
 
@@ -179,6 +183,12 @@ Status query_protection(std::uintptr_t address, int* prot) noexcept {
 
 /// Overwrite `length` bytes of (executable) memory at `address` with `bytes`, preserving the
 /// pages' original protection and flushing the instruction cache. See the file comment (6).
+///
+/// INVARIANT: a page that is executable on entry is executable at every instant of this function,
+/// also on every failure path. The protection is only ever *widened* (add PROT_WRITE) and then
+/// narrowed back, never changed to something that lacks PROT_EXEC. See page_protection.h for the
+/// SELinux `execmod` reason; the practical consequence is that no error below can leave the game
+/// with a non-executable code page (which crashed it on the first instruction fetch from there).
 Status patch_code(std::uintptr_t address, const std::uint8_t* bytes, std::size_t length) noexcept {
     const std::size_t ps = page_size();
     const std::uintptr_t first_page = address & ~(ps - 1);
@@ -198,11 +208,11 @@ Status patch_code(std::uintptr_t address, const std::uint8_t* bytes, std::size_t
     std::size_t made_writable = 0;
     Status result = Status::Ok;
     for (; made_writable < pages; ++made_writable) {
-        // Read+write, NOT execute: the page is never writable and executable at once.
+        // Add PROT_WRITE, keep whatever else the page has (notably PROT_EXEC).
         if (mprotect(reinterpret_cast<void*>(first_page + made_writable * ps), ps,
-                     PROT_READ | PROT_WRITE) != 0) {
+                     il::writable_protection(original[made_writable])) != 0) {
             IL_LOGE(
-                "mprotect(RW) of %p failed: errno=%d (%s) - the OS/SELinux policy may forbid "
+                "mprotect(+W) of %p failed: errno=%d (%s) - the OS/SELinux policy may forbid "
                 "patching this mapping",
                 reinterpret_cast<void*>(first_page + made_writable * ps), errno,
                 std::strerror(errno));
@@ -210,16 +220,25 @@ Status patch_code(std::uintptr_t address, const std::uint8_t* bytes, std::size_t
             break;
         }
     }
-    if (result == Status::Ok) std::memcpy(reinterpret_cast<void*>(address), bytes, length);
+    const bool wrote = result == Status::Ok;
+    if (wrote) std::memcpy(reinterpret_cast<void*>(address), bytes, length);
 
+    // Narrow back to the original protection (this only removes PROT_WRITE, so it never needs
+    // the permission that was the problem). If it nevertheless fails, the page is left writable
+    // AND executable: the engine keeps running, which is strictly better than a crash. A patch that
+    // was written is live, so it is reported as installed (and flushed below) with a warning.
     for (std::size_t i = 0; i < made_writable; ++i) {
         if (mprotect(reinterpret_cast<void*>(first_page + i * ps), ps, original[i]) != 0) {
-            IL_LOGE("restoring protection of %p failed: errno=%d (%s)",
-                    reinterpret_cast<void*>(first_page + i * ps), errno, std::strerror(errno));
-            result = Status::SystemError;
+            if (wrote) {
+                IL_LOGW("page %p stays writable after patching: errno=%d (%s)",
+                        reinterpret_cast<void*>(first_page + i * ps), errno, std::strerror(errno));
+            } else {
+                IL_LOGE("rolling back protection of %p failed: errno=%d (%s)",
+                        reinterpret_cast<void*>(first_page + i * ps), errno, std::strerror(errno));
+            }
         }
     }
-    if (result == Status::Ok) {
+    if (wrote) {
         __builtin___clear_cache(reinterpret_cast<char*>(address),
                                 reinterpret_cast<char*>(address + length));
     }
