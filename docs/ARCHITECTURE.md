@@ -29,7 +29,7 @@ load. This document describes the layers; the reasoning behind the mechanism is 
 | Client service table (`il_api`: resolve + hook, ABI 2) | `loader.h`, `loader_api.cpp` | implemented, host + qemu tested (ADR-0004) |
 | Hook engine front-end | `hook.h` | argument validation implemented |
 | AArch64 instruction relocator | `arm64_insn.h` | implemented, unit-tested on every host (golden encodings + fuzz) |
-| Hook backend: AArch64 | `hook_backend_aarch64.cpp` | implemented; run under qemu-user in CI ([ADR-0003](adr/0003-aarch64-hook-backend.md)); **not yet run on a device** |
+| Hook backend: AArch64 | `hook_backend_aarch64.cpp` | implemented; run under qemu-user in CI ([ADR-0003](adr/0003-aarch64-hook-backend.md)); verified on one device (BG:EE 2.7.3.2, [ADR-0005](adr/0005-keep-exec-while-patching.md)); other games/ROMs pending |
 | Hook backends: ARMv7, x86, x86_64 | `hook_backend_*.cpp` | **not implemented** (`Status::NotImplemented`) |
 | Lua bridge | - | not started (lives in EEex-Android, see ADR-0001 §4) |
 

@@ -12,8 +12,10 @@ against the game libraries before dependent work starts (this project does not g
 
 ## Milestone 1 - first code running inside the game
 
-1. ❓ Confirm the loader is picked up through a `DT_NEEDED` patch on a real device for all five games,
-   and that the games still start after re-signing (Play licensing is present, see ADR-0001).
+1. 🚧 Confirm the loader is picked up through a `DT_NEEDED` patch on a real device for all five games,
+   and that the games still start after re-signing (Play licensing is present, see ADR-0001). ✅ BG:EE
+   2.7.3.2 on one arm64 phone: loader and EEex load, Play licensing answers, the game reaches its main menu
+   (ADR-0005). ❓ BG2, IWD, SoD, PST and other devices.
 2. ⬜ Logcat-only "hello" module proving the constructor runs before the engine initialises.
 3. 🚧 Run the resolver against the real `libBaldursGate.so` of every game: report which candidate hook
    targets are exported (tier 1) and which need patterns (tier 2). First result: the `dialog.tlk` target
@@ -23,15 +25,16 @@ against the game libraries before dependent work starts (this project does not g
 ## Milestone 2 - hooks
 
 4. 🚧 AArch64 inline-hook backend ([ADR-0003](docs/adr/0003-aarch64-hook-backend.md)): relocator, W^X-safe
-   patching and trampolines are implemented and tested under qemu-user. ❓ Still to confirm on a device:
-   that Android's SELinux policy lets the app make the game library's pages writable.
+   patching and trampolines are implemented and tested under qemu-user. ✅ Confirmed on one device (BG:EE
+   2.7.3.2, Android 14): patching must keep `PROT_EXEC` ([ADR-0005](docs/adr/0005-keep-exec-while-patching.md)).
+   ❓ Other devices/ROMs and the other four games.
 5. ⬜ ARMv7 (ARM + Thumb-2) backend.
 6. ⬜ x86_64 and x86 backends (emulators / Chromebooks).
 7. ⬜ Data-driven target tables per game version (symbols and patterns, no addresses).
 
 - ✅ Client service table (C ABI 2) so EEex-Android can resolve symbols and install hooks
-  ([ADR-0004](docs/adr/0004-client-api-table.md)). ❓ Still to confirm on a device: module lookup while the game
-  library is loading.
+  ([ADR-0004](docs/adr/0004-client-api-table.md)). ✅ Module lookup while the game library is loading works
+  (BG:EE 2.7.3.2, one device); ❓ other games/ABIs.
 
 ## Milestone 3 - Lua
 

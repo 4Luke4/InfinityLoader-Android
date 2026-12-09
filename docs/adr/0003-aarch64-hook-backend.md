@@ -49,8 +49,11 @@ backend works, what it proves before it patches, and what remains unverified.
    branches and jump tables cannot be followed, and literal data embedded in a function can look like a
    branch, which can only cause a refusal, never a missed one for direct branches.
 4. **W^X.** Each trampoline lives in its own anonymous page: written while read+write, then switched to
-   read+execute and never made writable again. The target's pages are switched to read+write (not
-   executable) just for the store, then restored to the protection read from `/proc/self/maps`. One page
+   read+execute and never made writable again. The target's pages are made writable just for the store
+   and then restored to the protection read from `/proc/self/maps`. **Amended by
+   [ADR-0005](0005-keep-exec-while-patching.md):** the target's pages keep `PROT_EXEC` while writable
+   (read+write+execute); the original "read+write, then back to read+execute" sequence crashed the game on
+   a device because adding execute back is refused. One page
    per hook costs one page (4 or 16 KiB) each, acceptable for tens to hundreds of hooks; a shared pool
    would need a dual mapping and is deferred.
 5. **Removal** restores the saved bytes (refusing, with `Corrupt`, if someone else changed them) but
@@ -59,9 +62,10 @@ backend works, what it proves before it patches, and what remains unverified.
 
 ## Pending (needs a device or further analysis)
 
-- Whether Android's SELinux policy permits `mprotect(PROT_READ|PROT_WRITE)` on the file-backed text of
-  `libBaldursGate.so` for a targetSdk-36 app. The backend logs the exact `errno` and returns
-  `SystemError` if not; fallbacks (writing through `/proc/self/mem`, or relinking) are not designed.
+- ~~Whether Android's SELinux policy permits making the file-backed text of `libBaldursGate.so`
+  writable.~~ Answered on one device by [ADR-0005](0005-keep-exec-while-patching.md): read+write (without
+  execute) is permitted but restoring execute is not; read+write+execute and back works. Other devices
+  and ROMs remain pending; a `/proc/self/mem` fallback is described but not implemented.
 - Real instruction-cache behaviour (qemu does not model it).
 - The real `AddTlkFile` prologue was inspected statically (ADR-0002 fact 10: no PC-relative instruction,
   no `bti`/`paciasp`); hooking it on a device is the follow-up PR. The expansion paths are therefore
