@@ -1,2 +1,61 @@
-# Infinity Engine APK files
+# -----------------------------------------------------------------------------
+# Game content. The legally purchased APKs are used for local analysis only and
+# must NEVER be committed or released (see LICENSE.md section 4).
+# -----------------------------------------------------------------------------
 /apk/
+*.apk
+*.aab
+*.apks
+*.xapk
+*.obb
+*.idsig
+
+# Signing material
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+
+# -----------------------------------------------------------------------------
+# Build output
+# -----------------------------------------------------------------------------
+/build/
+/build-*/
+/out/
+/dist/
+*.o
+*.a
+*.so
+*.so.*
+compile_commands.json
+CMakeUserPresets.json
+
+# -----------------------------------------------------------------------------
+# Nix / direnv
+# -----------------------------------------------------------------------------
+/result
+/result-*
+.direnv/
+.envrc.local
+
+# -----------------------------------------------------------------------------
+# Python
+# -----------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# -----------------------------------------------------------------------------
+# Editors, OS and local tool state
+# -----------------------------------------------------------------------------
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+.cache/
+.claude/settings.local.json
+.hk-cache/

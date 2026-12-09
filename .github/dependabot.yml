@@ -1,0 +1,47 @@
+# Dependabot version updates. Ecosystems verified against GitHub's official
+# "Supported ecosystems and repositories" reference (github-actions and nix are
+# both supported on github.com).
+#
+# PINNED DEPENDENCIES
+#   A dependency that must NOT be bumped automatically (for example because newer
+#   versions are known to break the build) is listed under `ignore:` of its
+#   ecosystem with a comment saying why and until when. Dependabot then never opens
+#   a PR for it. Toolchain pins that live in plain strings (the Android NDK and
+#   build-tools versions in flake.nix) are invisible to Dependabot by construction
+#   and are bumped by hand in a dedicated PR.
+version: 2
+
+updates:
+  - package-ecosystem: github-actions
+    # The composite action under .github/actions uses actions too.
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Etc/UTC
+    # Wait a few days after a release before proposing it: a compromised or broken
+    # release is usually yanked within that window.
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "ci(deps)"
+    labels: [dependencies]
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]
+
+  - package-ecosystem: nix
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:30"
+      timezone: Etc/UTC
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "build(deps)"
+    labels: [dependencies]

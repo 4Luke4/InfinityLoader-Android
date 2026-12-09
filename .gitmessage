@@ -1,0 +1,27 @@
+# <type>(<optional scope>)[!]: <imperative summary, max 72 chars, no period>
+#
+# Body: explain WHAT changed and WHY (not how). Wrap at 72 columns.
+#
+# Footer(s): "BREAKING CHANGE: <description>", "Refs: #123", "Co-Authored-By: ..."
+#
+# ---------------------------------------------------------------------------
+# Conventional Commits 1.0.0 - https://www.conventionalcommits.org/en/v1.0.0/
+#
+# Types:
+#   feat      a new feature                          (SemVer MINOR)
+#   fix       a bug fix                              (SemVer PATCH)
+#   perf      a performance improvement              (SemVer PATCH)
+#   refactor  code change that neither fixes nor adds
+#   docs      documentation only
+#   style     formatting only, no code meaning change
+#   test      adding or correcting tests
+#   build     build system, nix, CMake, dependencies
+#   ci        CI configuration and workflows
+#   chore     maintenance that fits nowhere else
+#   revert    reverts a previous commit
+#
+# Append "!" after the type/scope, or add a "BREAKING CHANGE:" footer, for a
+# breaking change (SemVer MAJOR; MINOR while the version is 0.y.z).
+#
+# Suggested scopes: loader, hook, resolver, lua, ci, nix, release, docs, deps
+# ---------------------------------------------------------------------------

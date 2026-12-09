@@ -1,0 +1,139 @@
+name: CI
+
+# Cost-conscious design (GitHub Actions minutes are limited):
+#  * one cheap `changes` job decides whether the expensive NDK job is needed;
+#  * superseded PR runs are cancelled (`concurrency`);
+#  * every job has a timeout far below the 6 h default, so a hang is cheap and
+#    an unusually slow run is reported instead of silently burning minutes;
+#  * the Nix store (toolchain) is cached; see .github/actions/setup-nix.
+#  * `ci-ok` is the single required status check for branch protection: it also
+#    passes when expensive jobs were legitimately skipped.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # Also lets the release workflow trigger CI for the PR it opens (PRs created
+  # with GITHUB_TOKEN do not start `pull_request` workflows by design).
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      code: ${{ steps.filter.outputs.code }}
+    steps:
+      - name: Classify changed files
+        id: filter
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          files=""
+          case "$EVENT" in
+            pull_request)
+              files=$(gh api --paginate "repos/$REPO/pulls/$PR_NUMBER/files" --jq '.[].filename') ;;
+            push)
+              if [[ "$BEFORE" =~ ^0+$ ]]; then files="(new branch)"; else
+                files=$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --jq '.files[].filename') || files="(compare failed)"
+              fi ;;
+            *) files="(manual run)" ;;
+          esac
+          echo "Changed files:"
+          while IFS= read -r f; do echo "  $f"; done <<<"$files"
+          # Everything except pure documentation counts as "code": sources, the
+          # build, nix, workflows and tooling all deserve the full build.
+          if grep -qvE '^(docs/.*|.*\.md|\.gitmessage|CODEOWNERS|\.github/CODEOWNERS)$' <<<"$files"; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "Documentation-only change: skipping the NDK build." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  lint:
+    name: Lint (hk)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-nix
+        with:
+          shell: lint
+          # Only main saves caches: PR caches are scoped to the PR and each is ~4 GiB, so
+          # many open PRs would exceed the 10 GiB repo quota and evict main's entry.
+          save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      - name: hk binary matches the schema pinned in hk.pkl
+        run: nix develop .#lint -c tools/check_hk_version.sh
+      - name: Run all hk checks
+        run: nix develop .#lint -c hk check --all
+      - name: How to reproduce
+        if: failure()
+        run: |
+          msg="Run 'nix develop -c hk check --all' locally; 'hk fix --all' auto-fixes formatting."
+          echo "::error title=Lint failed::$msg The failing step and file are in the hk output above."
+
+  build:
+    name: Build and test (host + 4 Android ABIs)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup-nix
+        with:
+          shell: default
+          save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+
+      - name: Release tooling unit tests
+        run: nix develop -c python3 -m unittest discover -s tools/tests -t tools -v
+
+      - name: VERSION / CHANGELOG are in sync
+        run: nix develop -c python3 tools/release.py check
+
+      - name: Configure and build host unit tests
+        run: |
+          nix develop -c cmake -S . -B build/host -G Ninja -DIL_BUILD_TESTS=ON -DCMAKE_BUILD_TYPE=Debug
+          nix develop -c cmake --build build/host
+
+      - name: Run host unit tests
+        run: nix develop -c ctest --test-dir build/host --output-on-failure
+
+      - name: Build libInfinityLoader.so for every ABI and verify it
+        run: nix develop -c tools/build_android.sh
+
+  ci-ok:
+    name: CI passed
+    if: always()
+    needs: [changes, lint, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require every needed job to have succeeded
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | python3 -c '
+          import json, sys
+          bad = {k: v["result"] for k, v in json.load(sys.stdin).items() if v["result"] not in ("success", "skipped")}
+          if bad:
+              print("::error title=CI failed::" + ", ".join(f"{k}={v}" for k, v in bad.items()))
+              sys.exit(1)
+          print("all required jobs succeeded or were legitimately skipped")
+          '
