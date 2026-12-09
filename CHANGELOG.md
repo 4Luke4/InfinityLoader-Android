@@ -10,6 +10,8 @@ they drift). While the version is `0.y.z` the public API is not stable.
 
 ## [Unreleased]
 
+## [0.1.0-alpha.1] - 2026-12-09
+
 ### Added
 
 - Portable NDK core: status-based error handling, masked byte-pattern scanner, ELF dynamic symbol
@@ -24,7 +26,6 @@ they drift). While the version is `0.y.z` the public API is not stable.
   from the APK in memory) with unit tests.
 - ADR-0002: the `dialog.tlk` override hook target (`CTlkTable::AddTlkFile`), derived from the 2.7.3.2
   libraries and from how PST:EE 3.2.2.0 implements the feature.
-
 - AArch64 inline-hook backend: `B` (4-byte) or `ldr x16/br x16` (16-byte) entry patch, relocating
   trampolines (PC-relative instructions are re-encoded or expanded to absolute sequences), one
   W^X page per trampoline, safety scan of the target function (also refuses stolen
@@ -32,8 +33,10 @@ they drift). While the version is `0.y.z` the public API is not stable.
   `resolve_symbol(..., size)`. Pure relocator in `arm64_insn.h` with golden-encoding and fuzz tests.
 - `tools/run_qemu_tests.sh` and a CI step that run the AArch64 tests under qemu-user (`qemu-user`
   added to the dev shell). ADR-0003.
-
 - `tools/analyze_lib.py symbols --mangled`: print raw Itanium names (what `resolve_symbol` needs).
+- **BREAKING** **loader:** expose resolve and hook services to clients (C ABI 2) (#4)
+- **hook:** AArch64 inline-hook backend (#3)
+- **tools:** static analysis tool and ADR-0002 for the dialog.tlk hook target (#2)
 
 ### Changed
 
@@ -41,4 +44,5 @@ they drift). While the version is `0.y.z` the public API is not stable.
   `resolve_symbol` and `install_hook`, so clients can use the hook engine without importing more symbols
   (ADR-0004).
 
-[Unreleased]: https://github.com/4Luke4/InfinityLoader-Android/compare/9a2a269...HEAD
+[Unreleased]: https://github.com/4Luke4/InfinityLoader-Android/compare/v0.1.0-alpha.1...HEAD
+[0.1.0-alpha.1]: https://github.com/4Luke4/InfinityLoader-Android/releases/tag/v0.1.0-alpha.1
