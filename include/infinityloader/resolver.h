@@ -26,8 +26,10 @@ namespace il {
 /// (for example "libBaldursGate.so") and return its address range.
 Status find_module(const char* module_suffix, std::uintptr_t* base, std::size_t* size) noexcept;
 
-/// Tier 1: resolve a defined, exported symbol in `module_suffix`.
-Status resolve_symbol(const char* module_suffix, const char* mangled_name, void** address) noexcept;
+/// Tier 1: resolve a defined, exported symbol in `module_suffix`. If `size` is non-null it
+/// receives the symbol's size in bytes (needed by HookRequest::target_size).
+Status resolve_symbol(const char* module_suffix, const char* mangled_name, void** address,
+                      std::size_t* size = nullptr) noexcept;
 
 /// Tier 2: resolve a function by byte pattern inside the executable segments of
 /// `module_suffix`. Requires exactly one match (otherwise Ambiguous / NotFound),

@@ -22,7 +22,9 @@ against the game libraries before dependent work starts (this project does not g
 
 ## Milestone 2 - hooks
 
-4. ⬜ AArch64 inline-hook backend: instruction relocation, W^X-safe patching, trampoline pool, tests.
+4. 🚧 AArch64 inline-hook backend ([ADR-0003](docs/adr/0003-aarch64-hook-backend.md)): relocator, W^X-safe
+   patching and trampolines are implemented and tested under qemu-user. ❓ Still to confirm on a device:
+   that Android's SELinux policy lets the app make the game library's pages writable.
 5. ⬜ ARMv7 (ARM + Thumb-2) backend.
 6. ⬜ x86_64 and x86 backends (emulators / Chromebooks).
 7. ⬜ Data-driven target tables per game version (symbols and patterns, no addresses).

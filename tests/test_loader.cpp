@@ -68,8 +68,9 @@ int main() {
     request.replacement = reinterpret_cast<void*>(&dummy_replacement);
     request.original = &original;
     const il::Status st = il::install_hook(request, &handle);
-    // A stub backend must never claim success.
-    CHECK(st == il::Status::NotImplemented || st == il::Status::Unsupported);
+    // A stub backend must never claim success, and the AArch64 backend refuses a request whose
+    // target_size is unknown (0) - this request leaves it unset.
+    CHECK(st != il::Status::Ok);
     CHECK(handle == 0);
 
     request.replacement = request.target;  // hooking a function onto itself

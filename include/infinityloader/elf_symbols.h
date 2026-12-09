@@ -44,7 +44,9 @@ Status load_symbol_table(const dl_phdr_info& info, ElfSymbolTable* out) noexcept
 
 /// Look up a *defined* symbol by exact (mangled) name. Linear scan: the table
 /// is searched a handful of times at startup, never in a hot path, so we skip
-/// building a hash index.
-Status find_symbol(const ElfSymbolTable& table, const char* name, void** address) noexcept;
+/// building a hash index. If `size` is non-null it receives the symbol's `st_size`
+/// (0 when the linker recorded none).
+Status find_symbol(const ElfSymbolTable& table, const char* name, void** address,
+                   std::size_t* size = nullptr) noexcept;
 
 }  // namespace il

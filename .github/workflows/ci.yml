@@ -115,6 +115,12 @@ jobs:
       - name: Run host unit tests
         run: nix develop -c ctest --test-dir build/host --output-on-failure
 
+      # Executes the real AArch64 hook engine (cross-built with the NDK, static) under qemu-user.
+      # Runs in this job on purpose: it reuses the cached Nix store and NDK, so it costs ~1 minute
+      # instead of a second runner start-up.
+      - name: AArch64 relocator and hook tests under qemu-user
+        run: nix develop -c tools/run_qemu_tests.sh
+
       - name: Build libInfinityLoader.so for every ABI and verify it
         run: nix develop -c tools/build_android.sh
 

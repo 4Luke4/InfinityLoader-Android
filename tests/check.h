@@ -7,6 +7,15 @@
 
 #include <cstdio>
 
+#if defined(IL_QEMU_STATIC_TEST)
+// WHY THIS EXISTS: bionic's static start-up code aborts unless the executable's TLS segment is
+// aligned to 64 bytes ("TLS segment is underaligned"). Nothing in our tests has thread-local
+// data, so the linker emits an 8-byte-aligned segment. One deliberately 64-byte-aligned
+// thread-local variable raises the segment's alignment; `used` keeps the linker from dropping it.
+// (Needs the NDK's native TLS, i.e. ANDROID_PLATFORM >= 29; older levels use emulated TLS.)
+static __thread char il_tls_alignment_pad[1] __attribute__((aligned(64), used));
+#endif
+
 namespace il_test {
 inline int& failures() {
     static int count = 0;

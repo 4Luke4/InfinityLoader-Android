@@ -1,0 +1,358 @@
+// SPDX-License-Identifier: LicenseRef-InfinityLoader-Android-Source-Available
+//
+// test_hook_aarch64.cpp - installs REAL inline hooks on AArch64 and runs the hooked code.
+//
+// Built only for arm64: natively on an arm64 host, or as a static NDK executable that runs
+// under `qemu-aarch64` on x86_64 (tools/run_qemu_tests.sh). It proves the whole chain:
+// entry patch, relocated trampoline, W^X page handling, icache flush and removal.
+//
+// WHY ASSEMBLY TARGETS?
+//   A compiler decides the prologue of a C function; we need to *control* it. The functions
+//   below are written in assembly so that their first instructions are exactly the hard ones
+//   for a hook engine: an `ldr` literal, an `adr`, and a `cbz` whose destination lies beyond the
+//   overwritten bytes. Hooking them and still getting correct results proves relocation works
+//   in the real CPU (or qemu), not just in the encoder's unit tests.
+//
+//   Each target sits alone in a 64 KiB-aligned section, followed by padding, because patching
+//   makes the target's page temporarily non-executable (read+write only, see the backend).
+//   If our own test code lived on that page, the CPU would fault while patching.
+//
+//   Test hooks use the replacement `repl_*`, which calls the original through the trampoline
+//   and adds 7. Two replacement placements are used:
+//     * "near": the real function, inside +-128 MiB -> a 4-byte `b` entry patch (1 stolen insn);
+//     * "far":  a thunk mapped >256 MiB away -> the 16-byte `ldr x16/br x16/.quad` patch
+//               (4 stolen instructions, including the `cbz`).
+#include <sys/mman.h>
+#include <unistd.h>
+
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+
+#include "check.h"
+#include "infinityloader/arm64_insn.h"
+#include "infinityloader/hook.h"
+
+// ---- Assembly targets ------------------------------------------------------------------
+// IL_FN_BEGIN/IL_FN_END bracket one function: own section, 64 KiB aligned, an exported
+// `<name>_end` label for the size, and trailing padding so nothing else shares its page.
+#define IL_FN_BEGIN(name)               \
+    ".section .text.il_hooktest_" #name \
+    ",\"ax\",@progbits\n"               \
+    ".balign 65536\n"                   \
+    ".globl " #name                     \
+    "\n"                                \
+    ".type " #name ",@function\n" #name ":\n"
+#define IL_FN_END(name)            \
+    ".globl " #name "_end\n" #name \
+    "_end:\n"                      \
+    ".size " #name ", . - " #name  \
+    "\n"                           \
+    ".balign 65536\n"              \
+    ".previous\n"
+
+// pcrel(x0): x0 + 2*0x1000 for x0 != 0, and 0x1000 for x0 == 0.
+//   +0  ldr x2, <lit>     LDR literal  (PC-relative load)
+//   +4  adr x3, <lit>     ADR          (PC-relative address)
+//   +8  cbz x0, 2f        CBZ          (PC-relative branch to +16, i.e. just past a 16-byte patch)
+//   +12 add x0, x0, x2
+//   +16 2: ldr x4,[x3] ; add x0,x0,x4 ; ret ; <lit: .quad 0x1000>
+#define IL_PCREL_BODY(name) \
+    IL_FN_BEGIN(name)       \
+    "ldr x2, 3f\n"          \
+    "adr x3, 3f\n"          \
+    "cbz x0, 2f\n"          \
+    "add x0, x0, x2\n"      \
+    "2: ldr x4, [x3]\n"     \
+    "add x0, x0, x4\n"      \
+    "ret\n"                 \
+    ".balign 8\n"           \
+    "3: .quad 0x1000\n" IL_FN_END(name)
+
+asm(IL_PCREL_BODY(il_t_pcrel_near) IL_PCREL_BODY(il_t_pcrel_far) IL_PCREL_BODY(il_t_pcrel_dup));
+
+// badbranch: `cbz x0, 1f` at +0 jumps to +8 - INSIDE a 16-byte patch, harmless for a 4-byte one.
+asm(IL_FN_BEGIN(il_t_badbranch) "cbz x0, 1f\n"
+    "nop\n"
+    "1: nop\n"
+    "nop\n"
+    "mov x0, #1\n"
+    "ret\n" IL_FN_END(il_t_badbranch));
+
+// exclusive: starts with an exclusive load, which must never be moved on its own.
+asm(IL_FN_BEGIN(il_t_exclusive) "ldxr x1, [x0]\n"
+    "mov x0, #1\n"
+    "nop\n"
+    "nop\n"
+    "ret\n" IL_FN_END(il_t_exclusive));
+
+// bti: starts with `bti c` (encoded with .inst so older assemblers accept it).
+asm(IL_FN_BEGIN(il_t_bti) ".inst 0xd503245f\n"
+    "mov x0, #1\n"
+    "nop\n"
+    "nop\n"
+    "ret\n" IL_FN_END(il_t_bti));
+
+// tiny: 8 bytes - too small for a 16-byte patch, big enough for a 4-byte one.
+asm(IL_FN_BEGIN(il_t_tiny) "mov x0, #3\n"
+    "ret\n" IL_FN_END(il_t_tiny));
+
+// scratch_early: its FIRST instruction writes x16, which the trampoline would clobber.
+asm(IL_FN_BEGIN(il_t_scratch_early) "mov x16, x0\n"
+    "add x1, x1, #1\n"
+    "nop\n"
+    "nop\n"
+    "add x0, x16, x1\n"
+    "ret\n" IL_FN_END(il_t_scratch_early));
+
+// scratch_late: x16 is only used AFTER the 16 bytes a hook overwrites, so it is hookable.
+asm(IL_FN_BEGIN(il_t_scratch_late) "nop\n"
+    "nop\n"
+    "nop\n"
+    "nop\n"
+    "mov x16, x0\n"
+    "add x0, x16, #5\n"
+    "ret\n" IL_FN_END(il_t_scratch_late));
+
+extern "C" {
+long il_t_scratch_early(long);
+long il_t_scratch_late(long);
+extern const char il_t_scratch_early_end[];
+extern const char il_t_scratch_late_end[];
+long il_t_pcrel_near(long);
+long il_t_pcrel_far(long);
+long il_t_pcrel_dup(long);
+long il_t_badbranch(long);
+long il_t_exclusive(long);
+long il_t_bti(long);
+long il_t_tiny(long);
+extern const char il_t_pcrel_near_end[];
+extern const char il_t_pcrel_far_end[];
+extern const char il_t_pcrel_dup_end[];
+extern const char il_t_badbranch_end[];
+extern const char il_t_exclusive_end[];
+extern const char il_t_bti_end[];
+extern const char il_t_tiny_end[];
+}
+
+namespace {
+
+namespace a64 = ::il::arm64;
+using Fn = long (*)(long);
+
+constexpr long kAdded = 7;
+
+// Trampolines are published through these pointers by install_hook().
+void* g_orig_near = nullptr;
+void* g_orig_far = nullptr;
+void* g_orig_misc = nullptr;
+long g_calls = 0;
+
+long repl_near(long x) {
+    ++g_calls;
+    return reinterpret_cast<Fn>(g_orig_near)(x) + kAdded;
+}
+long repl_far(long x) {
+    ++g_calls;
+    return reinterpret_cast<Fn>(g_orig_far)(x) + kAdded;
+}
+long repl_misc(long x) {
+    return reinterpret_cast<Fn>(g_orig_misc)(x) + kAdded;
+}
+
+std::size_t size_of(const void* begin, const char* end) {
+    return static_cast<std::size_t>(end - static_cast<const char*>(begin));
+}
+
+/// Map a thunk at least 256 MiB away from `near_address` that jumps to `destination` through an
+/// absolute jump, so that an entry patch to it cannot be a 4-byte `b`.
+void* make_far_thunk(const void* near_address, const void* destination) {
+    const std::size_t ps = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
+    const std::uintptr_t hint =
+        ((reinterpret_cast<std::uintptr_t>(near_address) + (std::uintptr_t{1} << 30)) & ~(ps - 1));
+    void* page = mmap(reinterpret_cast<void*>(hint), ps, PROT_READ | PROT_WRITE,
+                      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (page == MAP_FAILED) return nullptr;
+    std::uint32_t code[a64::kAbsoluteJumpWords];
+    a64::encode_absolute_jump(reinterpret_cast<std::uintptr_t>(destination), code);
+    std::memcpy(page, code, sizeof code);
+    mprotect(page, ps, PROT_READ | PROT_EXEC);
+    __builtin___clear_cache(static_cast<char*>(page), static_cast<char*>(page) + sizeof code);
+    const auto distance =
+        reinterpret_cast<std::intptr_t>(page) - reinterpret_cast<std::intptr_t>(near_address);
+    if (distance < (std::intptr_t{1} << 28) && distance > -(std::intptr_t{1} << 28)) return nullptr;
+    return page;
+}
+
+il::HookRequest request(const char* name, void* target, std::size_t size, void* replacement,
+                        void** original) {
+    il::HookRequest r;
+    r.name = name;
+    r.target = target;
+    r.target_size = size;
+    r.replacement = replacement;
+    r.original = original;
+    return r;
+}
+
+std::uint32_t first_word(const void* function) {
+    std::uint32_t w;
+    std::memcpy(&w, function, sizeof w);
+    return w;
+}
+
+void test_near_hook_with_pc_relative_prologue() {
+    auto* target = reinterpret_cast<void*>(&il_t_pcrel_near);
+    const std::size_t size = size_of(target, il_t_pcrel_near_end);
+    CHECK(il_t_pcrel_near(5) == 5 + 0x2000);  // baseline, before any hook
+    CHECK(il_t_pcrel_near(0) == 0x1000);
+
+    std::uint8_t before[16];
+    std::memcpy(before, target, sizeof before);
+
+    il::HookHandle h = 0;
+    CHECK(il::install_hook(request("pcrel_near", target, size, reinterpret_cast<void*>(&repl_near),
+                                   &g_orig_near),
+                           &h) == il::Status::Ok);
+    CHECK(h != 0);
+    // Replacement is in the same binary => within +-128 MiB => a single `b` (opcode 000101).
+    CHECK((first_word(target) & 0xFC000000) == 0x14000000);
+
+    g_calls = 0;
+    CHECK(il_t_pcrel_near(5) ==
+          5 + 0x2000 + kAdded);  // relocated ldr-literal ran in the trampoline
+    CHECK(il_t_pcrel_near(0) == 0x1000 + kAdded);
+    CHECK(g_calls == 2);
+
+    // A second hook on the same function overlaps the first and must be refused.
+    void* dummy = nullptr;
+    il::HookHandle h2 = 0;
+    CHECK(il::install_hook(
+              request("again", target, size, reinterpret_cast<void*>(&repl_misc), &dummy), &h2) ==
+          il::Status::InvalidArgument);
+
+    CHECK(il::remove_hook(h) == il::Status::Ok);
+    CHECK(std::memcmp(target, before, sizeof before) == 0);  // bytes restored exactly
+    CHECK(il_t_pcrel_near(5) == 5 + 0x2000);
+    CHECK(il_t_pcrel_near(0) == 0x1000);
+    CHECK(il::remove_hook(h) == il::Status::InvalidArgument);  // already removed
+}
+
+void test_far_hook_relocates_adr_ldr_and_cbz() {
+    auto* target = reinterpret_cast<void*>(&il_t_pcrel_far);
+    const std::size_t size = size_of(target, il_t_pcrel_far_end);
+    void* thunk = make_far_thunk(target, reinterpret_cast<void*>(&repl_far));
+    CHECK(thunk != nullptr);
+    if (thunk == nullptr) return;
+
+    std::uint8_t before[16];
+    std::memcpy(before, target, sizeof before);
+
+    il::HookHandle h = 0;
+    CHECK(il::install_hook(request("pcrel_far", target, size, thunk, &g_orig_far), &h) ==
+          il::Status::Ok);
+    CHECK(first_word(target) == 0x58000050);  // ldr x16, #8: the 16-byte absolute patch
+
+    g_calls = 0;
+    // 4 stolen instructions (ldr-literal, adr, cbz, add) now run from the trampoline: the
+    // x0 == 0 case takes the relocated cbz, the x0 != 0 case falls through it.
+    CHECK(il_t_pcrel_far(5) == 5 + 0x2000 + kAdded);
+    CHECK(il_t_pcrel_far(0) == 0x1000 + kAdded);
+    CHECK(g_calls == 2);
+
+    CHECK(il::remove_hook(h) == il::Status::Ok);
+    CHECK(std::memcmp(target, before, sizeof before) == 0);
+    CHECK(il_t_pcrel_far(5) == 5 + 0x2000);
+    CHECK(il_t_pcrel_far(0) == 0x1000);
+    munmap(thunk, static_cast<std::size_t>(sysconf(_SC_PAGESIZE)));
+}
+
+void test_refusals() {
+    void* far_thunk = make_far_thunk(reinterpret_cast<void*>(&il_t_badbranch),
+                                     reinterpret_cast<void*>(&repl_misc));
+    CHECK(far_thunk != nullptr);
+    if (far_thunk == nullptr) return;
+    il::HookHandle h = 0;
+
+    // Unknown size.
+    auto* dup = reinterpret_cast<void*>(&il_t_pcrel_dup);
+    CHECK(il::install_hook(request("nosize", dup, 0, far_thunk, &g_orig_misc), &h) ==
+          il::Status::InvalidArgument);
+    CHECK(h == 0);
+    // Misaligned target.
+    CHECK(il::install_hook(
+              request("misaligned", reinterpret_cast<char*>(dup) + 2, 64, far_thunk, &g_orig_misc),
+              &h) == il::Status::InvalidArgument);
+
+    // 16-byte patch on an 8-byte function.
+    auto* tiny = reinterpret_cast<void*>(&il_t_tiny);
+    const std::size_t tiny_size = size_of(tiny, il_t_tiny_end);
+    CHECK(tiny_size == 8);
+    CHECK(il::install_hook(request("tiny_far", tiny, tiny_size, far_thunk, &g_orig_misc), &h) ==
+          il::Status::InvalidArgument);
+
+    // A branch landing inside the 16 overwritten bytes.
+    auto* bad = reinterpret_cast<void*>(&il_t_badbranch);
+    const std::size_t bad_size = size_of(bad, il_t_badbranch_end);
+    CHECK(il::install_hook(request("badbranch_far", bad, bad_size, far_thunk, &g_orig_misc), &h) ==
+          il::Status::Unsupported);
+    CHECK(h == 0);
+
+    // Exclusive access and BTI landing pads are refused regardless of patch size.
+    auto* excl = reinterpret_cast<void*>(&il_t_exclusive);
+    CHECK(il::install_hook(request("excl", excl, size_of(excl, il_t_exclusive_end),
+                                   reinterpret_cast<void*>(&repl_misc), &g_orig_misc),
+                           &h) == il::Status::Unsupported);
+    auto* bti = reinterpret_cast<void*>(&il_t_bti);
+    CHECK(il::install_hook(request("bti", bti, size_of(bti, il_t_bti_end),
+                                   reinterpret_cast<void*>(&repl_misc), &g_orig_misc),
+                           &h) == il::Status::Unsupported);
+
+    // A stolen instruction that writes x16 (the engine's scratch register) is refused, however
+    // small the patch; the same register used beyond the patched bytes is fine (below).
+    auto* early = reinterpret_cast<void*>(&il_t_scratch_early);
+    CHECK(il::install_hook(request("scratch_early_far", early,
+                                   size_of(early, il_t_scratch_early_end), far_thunk, &g_orig_misc),
+                           &h) == il::Status::Unsupported);
+    CHECK(il::install_hook(
+              request("scratch_early_near", early, size_of(early, il_t_scratch_early_end),
+                      reinterpret_cast<void*>(&repl_misc), &g_orig_misc),
+              &h) == il::Status::Unsupported);
+    auto* late = reinterpret_cast<void*>(&il_t_scratch_late);
+    CHECK(il_t_scratch_late(2) == 7);
+    CHECK(il::install_hook(request("scratch_late_far", late, size_of(late, il_t_scratch_late_end),
+                                   far_thunk, &g_orig_misc),
+                           &h) == il::Status::Ok);
+    CHECK(il_t_scratch_late(2) == 7 + kAdded);
+    CHECK(il::remove_hook(h) == il::Status::Ok);
+    CHECK(il_t_scratch_late(2) == 7);
+
+    // The same "bad" branch is fine with a 4-byte patch (its target at +8 is outside it).
+    CHECK(il::install_hook(request("badbranch_near", bad, bad_size,
+                                   reinterpret_cast<void*>(&repl_misc), &g_orig_misc),
+                           &h) == il::Status::Ok);
+    CHECK(il_t_badbranch(0) == 1 + kAdded);  // cbz taken through the relocated trampoline
+    CHECK(il::remove_hook(h) == il::Status::Ok);
+    CHECK(il_t_badbranch(0) == 1);
+
+    // The tiny function accepts a 4-byte patch.
+    CHECK(il::install_hook(request("tiny_near", tiny, tiny_size,
+                                   reinterpret_cast<void*>(&repl_misc), &g_orig_misc),
+                           &h) == il::Status::Ok);
+    CHECK(il_t_tiny(0) == 3 + kAdded);
+    CHECK(il::remove_hook(h) == il::Status::Ok);
+    CHECK(il_t_tiny(0) == 3);
+
+    CHECK(il::remove_hook(0) == il::Status::InvalidArgument);
+    CHECK(il::remove_hook(100000) == il::Status::InvalidArgument);
+    munmap(far_thunk, static_cast<std::size_t>(sysconf(_SC_PAGESIZE)));
+}
+
+}  // namespace
+
+int main() {
+    test_near_hook_with_pc_relative_prologue();
+    test_far_hook_relocates_adr_ldr_and_cbz();
+    test_refusals();
+    return TEST_MAIN_RETURN();
+}

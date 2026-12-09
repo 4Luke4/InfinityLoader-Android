@@ -25,4 +25,12 @@ they drift). While the version is `0.y.z` the public API is not stable.
 - ADR-0002: the `dialog.tlk` override hook target (`CTlkTable::AddTlkFile`), derived from the 2.7.3.2
   libraries and from how PST:EE 3.2.2.0 implements the feature.
 
+- AArch64 inline-hook backend: `B` (4-byte) or `ldr x16/br x16` (16-byte) entry patch, relocating
+  trampolines (PC-relative instructions are re-encoded or expanded to absolute sequences), one
+  W^X page per trampoline, safety scan of the target function (also refuses stolen
+  instructions that use the engine's scratch registers x16/x17); `HookRequest::target_size` and
+  `resolve_symbol(..., size)`. Pure relocator in `arm64_insn.h` with golden-encoding and fuzz tests.
+- `tools/run_qemu_tests.sh` and a CI step that run the AArch64 tests under qemu-user (`qemu-user`
+  added to the dev shell). ADR-0003.
+
 [Unreleased]: https://github.com/4Luke4/InfinityLoader-Android/compare/9a2a269...HEAD

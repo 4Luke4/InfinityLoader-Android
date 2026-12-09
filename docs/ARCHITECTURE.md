@@ -27,7 +27,9 @@ load. This document describes the layers; the reasoning behind the mechanism is 
 | Resolver (module lookup, symbol, unique pattern) | `resolver.h` | implemented, tested against libc on the host; **not yet run against the game** |
 | Module registry / C ABI | `loader.h` | implemented, unit-tested |
 | Hook engine front-end | `hook.h` | argument validation implemented |
-| Hook engine backends | `hook_backend_*.cpp` | **not implemented** (`Status::NotImplemented`) |
+| AArch64 instruction relocator | `arm64_insn.h` | implemented, unit-tested on every host (golden encodings + fuzz) |
+| Hook backend: AArch64 | `hook_backend_aarch64.cpp` | implemented; run under qemu-user in CI ([ADR-0003](adr/0003-aarch64-hook-backend.md)); **not yet run on a device** |
+| Hook backends: ARMv7, x86, x86_64 | `hook_backend_*.cpp` | **not implemented** (`Status::NotImplemented`) |
 | Lua bridge | - | not started (lives in EEex-Android, see ADR-0001 §4) |
 
 ## Error handling
@@ -37,6 +39,8 @@ No exceptions and no RTTI: every fallible call returns `il::Status` (see `status
 ## Build and test
 
 - Android: `nix develop -c tools/build_android.sh [abi...]` builds and structurally verifies the library.
+- AArch64 hook tests: `nix develop -c tools/run_qemu_tests.sh` cross-builds them with the NDK (static) and
+  runs them under `qemu-aarch64`.
 - Host: `cmake -S . -B build/host -G Ninja -DIL_BUILD_TESTS=ON && cmake --build build/host && ctest --test-dir build/host`.
   The tests run the real ELF reader against the test executable and libc, so they exercise the same code
   that will later read the game library.
