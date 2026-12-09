@@ -33,4 +33,10 @@ they drift). While the version is `0.y.z` the public API is not stable.
 - `tools/run_qemu_tests.sh` and a CI step that run the AArch64 tests under qemu-user (`qemu-user`
   added to the dev shell). ADR-0003.
 
+### Changed
+
+- **BREAKING** C ABI version 2: `il_host_info` gains `api`, a service table (`il_api`) with
+  `resolve_symbol` and `install_hook`, so clients can use the hook engine without importing more symbols
+  (ADR-0004).
+
 [Unreleased]: https://github.com/4Luke4/InfinityLoader-Android/compare/9a2a269...HEAD
