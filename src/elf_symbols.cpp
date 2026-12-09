@@ -144,7 +144,8 @@ Status load_symbol_table(const dl_phdr_info& info, ElfSymbolTable* out) noexcept
     return Status::Ok;
 }
 
-Status find_symbol(const ElfSymbolTable& table, const char* name, void** address) noexcept {
+Status find_symbol(const ElfSymbolTable& table, const char* name, void** address,
+                   std::size_t* size) noexcept {
     if (name == nullptr || address == nullptr || table.symbols == nullptr) {
         return Status::InvalidArgument;
     }
@@ -157,6 +158,7 @@ Status find_symbol(const ElfSymbolTable& table, const char* name, void** address
         if (type != STT_FUNC && type != STT_OBJECT && type != STT_GNU_IFUNC) continue;
         if (!name_equals(table, sym.st_name, name)) continue;
         *address = reinterpret_cast<void*>(table.bias + sym.st_value);
+        if (size != nullptr) *size = static_cast<std::size_t>(sym.st_size);
         return Status::Ok;
     }
     return Status::NotFound;

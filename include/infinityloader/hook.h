@@ -34,6 +34,7 @@
 //     couple of branches.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include "infinityloader/status.h"
@@ -48,6 +49,11 @@ struct HookRequest {
     const char* name = nullptr;
     /// Address of the function to hook, as resolved by the Resolver.
     void* target = nullptr;
+    /// Size in bytes of the target function (an ELF symbol's `st_size`, which
+    /// `resolve_symbol` reports). Backends need it to prove that the bytes they
+    /// overwrite belong to the function and that no branch lands inside them.
+    /// 0 means "unknown" and makes size-aware backends refuse the hook.
+    std::size_t target_size = 0;
     /// Function to run instead. It must have exactly the target's signature and
     /// calling convention.
     void* replacement = nullptr;
@@ -77,8 +83,9 @@ constexpr Arch current_arch() noexcept {
 /// Install an inline hook. Thread-safety: call only from the loader's init phase,
 /// before the game starts its worker threads.
 ///
-/// STATUS: every backend currently returns Status::NotImplemented. The interface
-/// is fixed so that the rest of the code base can be written against it.
+/// STATUS: the AArch64 backend is implemented (see hook_backend_aarch64.cpp and
+/// docs/adr/0003-aarch64-hook-backend.md); the other backends still return
+/// Status::NotImplemented.
 Status install_hook(const HookRequest& request, HookHandle* handle) noexcept;
 
 /// Remove a hook and restore the original bytes.

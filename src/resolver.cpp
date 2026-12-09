@@ -78,8 +78,8 @@ Status find_module(const char* module_suffix, std::uintptr_t* base, std::size_t*
     return Status::Ok;
 }
 
-Status resolve_symbol(const char* module_suffix, const char* mangled_name,
-                      void** address) noexcept {
+Status resolve_symbol(const char* module_suffix, const char* mangled_name, void** address,
+                      std::size_t* size) noexcept {
     if (mangled_name == nullptr || address == nullptr) return Status::InvalidArgument;
     ModuleInfo module;
     Status st = find_module_info(module_suffix, &module);
@@ -93,7 +93,7 @@ Status resolve_symbol(const char* module_suffix, const char* mangled_name,
     ElfSymbolTable table;
     st = load_symbol_table(info, &table);
     if (st != Status::Ok) return st;
-    return find_symbol(table, mangled_name, address);
+    return find_symbol(table, mangled_name, address, size);
 }
 
 Status resolve_pattern(const char* module_suffix, std::string_view pattern_text,
