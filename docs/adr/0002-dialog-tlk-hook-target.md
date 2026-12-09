@@ -35,6 +35,11 @@ resolve by symbol name (ADR-0001 §3).
 | 9 | The 2.7.3.2 library exports `g_lua` but **no `luaSavedLocale`**; it exports `dimmGetLanguage()` (returns the address of a global language string). | `symbols "luaSavedLocale\|^g_lua"`, `disasm --symbol "dimmGetLanguage()"` |
 | 10 | The first four instructions of the arm64 `AddTlkFile` prologue are `stp`/`stp`/`stp`/`add`: no PC-relative instruction (nothing to relocate in a 16-byte trampoline overwrite) and no `bti`/`paciasp`. | `disasm` above |
 
+**Note on fact 6 (added with the `--mangled` work):** the exported `CFileView::Open(char const*)` is only a
+172-byte wrapper at `0x929388`; the prefix handling described in fact 6 lives in the code range
+`0x929434-0x929660`, which `Open` calls (not separately symbolised). EEex-Android ADR-0002 fact 6 records
+that the wrapper stores no path.
+
 ## Decision
 
 1. **Hook `CTlkTable::AddTlkFile(int, CString const&)`** (tier-1 symbol, mangled
