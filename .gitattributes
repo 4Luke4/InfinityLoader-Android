@@ -1,0 +1,28 @@
+# Normalise line endings: the repository always stores LF; the working tree uses
+# LF too, because every supported dev/CI/Termux environment is Linux-based.
+* text=auto eol=lf
+
+# Windows-only scripts would need CRLF. We do not ship any.
+
+# Binary files. Binaries are normally rejected by the hk `no-binaries` hook, so
+# this list is a safety net, not an invitation.
+*.png binary
+*.jpg binary
+*.so binary
+*.a binary
+*.apk binary
+*.aab binary
+*.obb binary
+
+# Keep generated lock files out of diffs/language statistics.
+flake.lock -diff linguist-generated
+
+# Linguist: documentation is not "code".
+docs/** linguist-documentation
+
+# Exclude repository-internal files from `git archive` tarballs.
+.github/ export-ignore
+.gitattributes export-ignore
+.gitmessage export-ignore
+CLAUDE.md export-ignore
+**/CLAUDE.md export-ignore
