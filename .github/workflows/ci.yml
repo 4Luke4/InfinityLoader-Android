@@ -75,6 +75,9 @@ jobs:
       - uses: ./.github/actions/setup-nix
         with:
           shell: lint
+          # Only main saves caches: PR caches are scoped to the PR and each is ~4 GiB, so
+          # many open PRs would exceed the 10 GiB repo quota and evict main's entry.
+          save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - name: hk binary matches the schema pinned in hk.pkl
         run: nix develop .#lint -c tools/check_hk_version.sh
       - name: Run all hk checks
@@ -96,6 +99,7 @@ jobs:
       - uses: ./.github/actions/setup-nix
         with:
           shell: default
+          save-cache: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
       - name: Release tooling unit tests
         run: nix develop -c python3 -m unittest discover -s tools/tests -t tools -v
