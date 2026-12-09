@@ -10,6 +10,7 @@ about a native library *without ever writing the library (or any game data) to d
 ``symbols``  which exported (``.dynsym``) functions match a regular expression?  (tier-1 targets)
 ``strings``  where are the NUL-terminated strings that match a regular expression?
 ``xrefs``    which AArch64 instructions *reference* a given address or string?
+``relocs``   which dynamic relocations (GOT slots, pointer tables) match a regular expression?
 ``disasm``   what does a given function / address range look like?  (delegates to ``llvm-objdump``)
 
 Privacy / legal design
@@ -39,6 +40,7 @@ Only AArch64 (``arm64-v8a``) is decoded for ``xrefs``; the other ABIs are inspec
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import re
 import shutil
@@ -392,6 +394,23 @@ def cmd_symbols(lib: MemfdFile, args: argparse.Namespace) -> int:
     return 0 if shown else 1
 
 
+def cmd_relocs(lib: MemfdFile, args: argparse.Namespace) -> int:
+    """Print dynamic relocations whose text matches REGEX.
+
+    A ``R_AARCH64_GLOB_DAT`` entry tells which symbol a GOT slot is bound to (used to name the
+    variable behind ``adrp+ldr`` accesses); a ``RELATIVE`` entry's addend is the address a pointer
+    table entry points to, so grepping an address finds data references that ADRP scanning cannot.
+    """
+    rx = re.compile(args.regex, re.IGNORECASE)
+    shown = 0
+    for line in run_tool("llvm-readelf", ["-r", "-W", "--demangle"], lib).splitlines():
+        if rx.search(line):
+            print(line)
+            shown += 1
+    print(f"-- {shown} relocation(s) match {args.regex!r}", file=sys.stderr)
+    return 0 if shown else 1
+
+
 def cmd_strings(elf: Elf, args: argparse.Namespace) -> int:
     shown = 0
     # ``^``/``$`` would anchor to the whole file, not to one C string, so --exact is provided instead:
@@ -489,6 +508,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("regex")
     p.add_argument("--functions", action="store_true", help="only FUNC symbols")
 
+    p = sub.add_parser("relocs", help="list dynamic relocations matching REGEX (e.g. a hex address or symbol)")
+    p.add_argument("regex")
+
     p = sub.add_parser("strings", help="list C strings matching REGEX with their virtual addresses")
     p.add_argument("regex")
     p.add_argument("--exact", action="store_true", help="treat REGEX as a literal and require a whole C string")
@@ -514,13 +536,19 @@ def main(argv: list[str] | None = None) -> int:
             raise AnalysisError("--start requires --stop")
         apk = find_apk(args.game, args.apk_version)
         data = read_library(apk, args.abi)
-        print(f"# {apk.name} lib/{args.abi}/{LIB_NAME} ({len(data)} bytes, read in memory)", file=sys.stderr)
+        digest = hashlib.sha256(data).hexdigest()
+        print(
+            f"# {apk.name} lib/{args.abi}/{LIB_NAME} ({len(data)} bytes, sha256 {digest}, read in memory)",
+            file=sys.stderr,
+        )
         with MemfdFile(data) as lib:
             args._lib = lib  # noqa: SLF001
             if args.cmd == "symbols":
                 return cmd_symbols(lib, args)
             if args.cmd == "disasm":
                 return cmd_disasm(lib, args)
+            if args.cmd == "relocs":
+                return cmd_relocs(lib, args)
             elf = parse_elf(data)
             return cmd_strings(elf, args) if args.cmd == "strings" else cmd_xrefs(elf, args)
     except AnalysisError as exc:
