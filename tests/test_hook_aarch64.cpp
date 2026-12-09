@@ -97,7 +97,28 @@ asm(IL_FN_BEGIN(il_t_bti) ".inst 0xd503245f\n"
 asm(IL_FN_BEGIN(il_t_tiny) "mov x0, #3\n"
     "ret\n" IL_FN_END(il_t_tiny));
 
+// scratch_early: its FIRST instruction writes x16, which the trampoline would clobber.
+asm(IL_FN_BEGIN(il_t_scratch_early) "mov x16, x0\n"
+    "add x1, x1, #1\n"
+    "nop\n"
+    "nop\n"
+    "add x0, x16, x1\n"
+    "ret\n" IL_FN_END(il_t_scratch_early));
+
+// scratch_late: x16 is only used AFTER the 16 bytes a hook overwrites, so it is hookable.
+asm(IL_FN_BEGIN(il_t_scratch_late) "nop\n"
+    "nop\n"
+    "nop\n"
+    "nop\n"
+    "mov x16, x0\n"
+    "add x0, x16, #5\n"
+    "ret\n" IL_FN_END(il_t_scratch_late));
+
 extern "C" {
+long il_t_scratch_early(long);
+long il_t_scratch_late(long);
+extern const char il_t_scratch_early_end[];
+extern const char il_t_scratch_late_end[];
 long il_t_pcrel_near(long);
 long il_t_pcrel_far(long);
 long il_t_pcrel_dup(long);
@@ -286,6 +307,25 @@ void test_refusals() {
     CHECK(il::install_hook(request("bti", bti, size_of(bti, il_t_bti_end),
                                    reinterpret_cast<void*>(&repl_misc), &g_orig_misc),
                            &h) == il::Status::Unsupported);
+
+    // A stolen instruction that writes x16 (the engine's scratch register) is refused, however
+    // small the patch; the same register used beyond the patched bytes is fine (below).
+    auto* early = reinterpret_cast<void*>(&il_t_scratch_early);
+    CHECK(il::install_hook(request("scratch_early_far", early,
+                                   size_of(early, il_t_scratch_early_end), far_thunk, &g_orig_misc),
+                           &h) == il::Status::Unsupported);
+    CHECK(il::install_hook(
+              request("scratch_early_near", early, size_of(early, il_t_scratch_early_end),
+                      reinterpret_cast<void*>(&repl_misc), &g_orig_misc),
+              &h) == il::Status::Unsupported);
+    auto* late = reinterpret_cast<void*>(&il_t_scratch_late);
+    CHECK(il_t_scratch_late(2) == 7);
+    CHECK(il::install_hook(request("scratch_late_far", late, size_of(late, il_t_scratch_late_end),
+                                   far_thunk, &g_orig_misc),
+                           &h) == il::Status::Ok);
+    CHECK(il_t_scratch_late(2) == 7 + kAdded);
+    CHECK(il::remove_hook(h) == il::Status::Ok);
+    CHECK(il_t_scratch_late(2) == 7);
 
     // The same "bad" branch is fine with a 4-byte patch (its target at +8 is outside it).
     CHECK(il::install_hook(request("badbranch_near", bad, bad_size,

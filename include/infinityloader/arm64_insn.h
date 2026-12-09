@@ -14,8 +14,12 @@
 //   * Registers x0..x30 (64-bit) and the zero/stack register (31). By the procedure call
 //     standard (AAPCS64) x16/x17 - also called IP0/IP1 - are *scratch* registers that
 //     the linker's veneers are allowed to clobber between a call and the callee's first
-//     instruction. Our hook code uses ONLY these two, so a hook cannot corrupt the
-//     state of the function it intercepts.
+//     instruction. They carry NO live value at a function's entry, which is why the entry
+//     patch and trampoline may use them... but only at the entry. Further into a function
+//     they are ordinary temporaries (compilers use them, e.g. `mov x16,#0x1010; sub sp,sp,x16`
+//     for big frames). A trampoline that clobbers x16/x17 *after* a stolen instruction has
+//     set one of them would corrupt the function, so `may_clobber_scratch_register()` lets the
+//     hook engine refuse any stolen instruction that touches them.
 //   * Branches are PC-relative with a limited reach:
 //         B / BL                 imm26  * 4  -> +-128 MiB
 //         B.cond / CBZ / CBNZ    imm19  * 4  -> +-1 MiB
@@ -111,6 +115,15 @@ bool pc_relative_data_target(std::uint32_t insn, std::uint64_t pc, std::uint64_t
 /// through an indirect branch that the CPU *checks* when Branch Target Identification is
 /// enforced, so replacing it with a non-BTI instruction could fault. Such targets are refused.
 bool is_bti(std::uint32_t insn) noexcept;
+
+/// Conservative guard for the x16/x17 contract (see the file comment): true if `insn` names
+/// x16 or x17 in its destination/transfer register field (bits [4:0]) or, for load/store PAIRS,
+/// in the second transfer register (bits [14:10]). Stores of x16/x17 are included on purpose:
+/// they read a value that could only be live-in from a veneer. The branch classes B, BL, B.cond,
+/// BC.cond, CBZ/CBNZ and TBZ/TBNZ are exempt because bits [4:0] hold an immediate, a condition
+/// or a *read* register there (CBZ/TBZ keep their register when relocated, and read it before
+/// the scratch register is touched).
+bool may_clobber_scratch_register(std::uint32_t insn) noexcept;
 
 /// True for load/store-EXCLUSIVE instructions (LDXR, LDAXR, STXR, STLXR, LDXP, STXP, ...),
 /// which must not be moved piecemeal. Ordered but non-exclusive ones (LDAR, STLR, CAS ...)

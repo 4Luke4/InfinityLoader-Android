@@ -230,6 +230,20 @@ bool is_bti(std::uint32_t insn) noexcept {
     return (insn & 0xFFFFFF3F) == 0xD503241F;
 }
 
+bool may_clobber_scratch_register(std::uint32_t insn) noexcept {
+    if (is_b(insn) || is_bl(insn) || is_b_cond(insn) || is_bc_cond(insn) || is_cbz(insn) ||
+        is_tbz(insn)) {
+        return false;
+    }
+    const auto is_scratch = [](std::uint32_t reg) { return reg == 16 || reg == 17; };
+    if (is_scratch(insn & 0x1F)) return true;
+    // Load/store pair (LDP/STP/LDNP/STNP/LDPSW, every addressing mode): op0[29:27] = 101 with
+    // bit 25 clear. Only there do bits [14:10] name a register (Rt2); elsewhere they are
+    // immediate bits (e.g. `add x1,x2,#0x410`), and testing them would refuse valid prologues.
+    if ((insn & 0x3A000000) == 0x28000000 && is_scratch((insn >> 10) & 0x1F)) return true;
+    return false;
+}
+
 bool is_exclusive_access(std::uint32_t insn) noexcept {
     // "Load/store exclusive" class: [29:24] = 001000. Within it, o2 (bit 23) = 0 selects the
     // exclusive forms; o2 = 1 is LDAR/STLR/CAS... which are ordinary single-copy atomic ops.

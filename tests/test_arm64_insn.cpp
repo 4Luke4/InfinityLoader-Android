@@ -7,12 +7,17 @@
 //
 // WHERE THE EXPECTED VALUES COME FROM (never hand-computed)
 //   Every "golden" instruction word below was produced by the NDK's assembler and read back
-//   with llvm-objdump, from the nix dev shell:
+//   with llvm-objdump, from the nix dev shell (several runs, one per group of forms):
 //       clang --target=aarch64-linux-android21 -march=armv8.5-a -c golden.s -o golden.o
 //       llvm-objdump -d golden.o
-//   e.g. `cbz x3, .+0x40` -> 0xb4000203, `ldr x9, .+0x80` -> 0x58000409. The expansions' expected
-//   words are those of the assembler's `movz/movk/br/blr/ldr` and of the inverted-condition
-//   branches (`b.ne .+20`, `cbnz x3, .+20`, ...). Each golden is also named in a comment.
+//   e.g. `cbz x3, .+0x40` -> 0xb4000203, `ldr x9, .+0x80` -> 0x58000409, `cbz w4,.+20` ->
+//   0x340000a4, `tbnz w5,#3,.+20` -> 0x371800a5, `tbz x6,#40,.+20` -> 0xb64000a6, `b.al` ->
+//   0x5400010e, `movz x7,#0x1234 / movk ...` -> 0xd2824687 ..., `b .+0x7fffffc` -> 0x15ffffff.
+//   `b .-0x8000000` (0x16000000) needs 128 MiB of code before it (`.skip 0x8000000`). ADRP depends
+//   on the final address, so it was linked first:
+//       ld.lld -Ttext=0x2000 --section-start=.data=0x5000 -e _start golden.o -o golden.elf
+//   (`adrp x8, tgt` with tgt at 0x5000 and pc 0x2000 -> 0xf0000008, i.e. +3 pages).
+//   Each golden is also named in a comment next to its use.
 //   On top of the goldens a deterministic fuzz loop checks the *semantics*: the relocated
 //   instruction still reaches the same absolute target from its new address.
 #include <cstdint>
@@ -114,6 +119,37 @@ void test_classification() {
     CHECK(a64::pc_relative_data_target(0x100091A7, 0x1000, &t) && t == 0x2234);  // adr x7,.+0x1234
     CHECK(!a64::pc_relative_data_target(0xD8000400, 0x1000, &t));                // prfm literal
     CHECK(!a64::pc_relative_data_target(0xD503201F, 0x1000, &t));
+}
+
+void test_scratch_register_guard() {
+    // Instructions that name x16/x17 as destination/transfer register (assembler goldens).
+    CHECK(a64::may_clobber_scratch_register(0xAA0003F0));  // mov x16, x0
+    CHECK(a64::may_clobber_scratch_register(0xF94003F1));  // ldr x17, [sp]
+    CHECK(a64::may_clobber_scratch_register(0xF90007F0));  // str x16, [sp, #8]
+    CHECK(a64::may_clobber_scratch_register(0x8B020030));  // add x16, x1, x2
+    CHECK(a64::may_clobber_scratch_register(0xF0000010));  // adrp x16, ...
+    CHECK(a64::may_clobber_scratch_register(0xA94047E1));  // ldp x1, x17, [sp]  (Rt2 = x17)
+    CHECK(a64::may_clobber_scratch_register(0xA90047F0));  // stp x16, x17, [sp]
+    CHECK(a64::may_clobber_scratch_register(0xA94147F0));  // ldp x16, x17, [sp, #16]
+    // Not touching them: other registers, and immediates that merely contain 16/17.
+    CHECK(!a64::may_clobber_scratch_register(0xAA1103E0));  // mov x0, x17 (only READS x17)
+    CHECK(!a64::may_clobber_scratch_register(
+        0x91104041));  // add x1, x2, #0x410 (imm bits [14:10] = 16)
+    CHECK(!a64::may_clobber_scratch_register(0xD10443FF));  // sub sp, sp, #0x110
+    CHECK(!a64::may_clobber_scratch_register(0xA9BF7BFD));  // stp x29, x30, [sp, #-16]!
+    CHECK(!a64::may_clobber_scratch_register(0xD503201F));  // nop
+    // The real AddTlkFile prologue of the 2.7.3.2 arm64 library (ADR-0002 fact 10, disassembled
+    // with tools/analyze_lib.py): stp x22,x21 / stp x20,x19 / stp x29,x30 / add x29,sp,#0x20.
+    // Encodings assembled with the NDK assembler.
+    CHECK(!a64::may_clobber_scratch_register(0xA9BD57F6));
+    CHECK(!a64::may_clobber_scratch_register(0xA9014FF4));
+    CHECK(!a64::may_clobber_scratch_register(0xA9027BFD));
+    CHECK(!a64::may_clobber_scratch_register(0x910083FD));
+    // Branch classes are exempt: their bits [4:0] are not a destination register.
+    CHECK(!a64::may_clobber_scratch_register(0x94000010));  // bl .+0x40 (imm26 low bits = 16)
+    CHECK(!a64::may_clobber_scratch_register(0xB4000210));  // cbz x16, .+0x40
+    CHECK(!a64::may_clobber_scratch_register(0x36180091));  // tbz w17, #3, .+0x10
+    CHECK(!a64::may_clobber_scratch_register(0x54000108));  // b.hi .+0x20
 }
 
 void test_verbatim_and_refusals() {
@@ -315,6 +351,7 @@ void test_fuzz_semantics() {
 int main() {
     test_encoders();
     test_classification();
+    test_scratch_register_guard();
     test_verbatim_and_refusals();
     test_far_expansions();
     test_near_reencoding();

@@ -4,10 +4,11 @@
 //
 // WHAT HAPPENS WHEN A HOOK IS INSTALLED (in this order)
 //   1. VALIDATE. The target must be 4-byte aligned, its size known, and large enough for
-//      the entry patch. The first instruction must not be a BTI landing pad.
+//      the entry patch. The first instruction must not be a BTI landing pad, and no stolen
+//      instruction may name x16/x17 (the hook engine's scratch registers, free only at entry).
 //   2. PLAN THE PATCH. If the replacement is within +-128 MiB of the target a single
 //      `b replacement` (4 bytes) suffices; otherwise `ldr x16,#8; br x16; .quad replacement`
-//      (16 bytes). Only x16 (IP0) is touched - a scratch register by AAPCS64.
+//      (16 bytes). Only x16 (IP0) is touched - dead at a function's entry by AAPCS64.
 //   3. PROVE IT IS SAFE TO OVERWRITE. Scan the whole function body: no direct branch may land
 //      *inside* the bytes we are about to overwrite (except at their very first byte), and no
 //      ADR/LDR-literal may refer to them. The classic way inline hooks crash is a loop whose
@@ -287,6 +288,19 @@ Status install(const HookRequest& request, HookHandle* handle) noexcept {
     // (3) prove the overwrite is safe.
     st = check_function_body(target, request.target_size, patch_bytes, request.name);
     if (st != Status::Ok) return st;
+
+    // The entry patch and the trampoline's jump-back clobber x16, and relocation expansions use
+    // x16/x17 as well. That is only invisible at a function's entry (both are dead there), so a
+    // stolen instruction that itself sets/uses one of them would be corrupted.
+    for (std::size_t i = 0; i < patch_count; ++i) {
+        if (a64::may_clobber_scratch_register(original_words[i])) {
+            IL_LOGE(
+                "hook '%s': stolen instruction %zu (0x%08x) uses x16/x17, which the hook "
+                "engine clobbers",
+                request.name, i, original_words[i]);
+            return Status::Unsupported;
+        }
+    }
 
     // (4) build the trampoline in a local buffer first.
     std::uint32_t buffer[kMaxTrampolineWords];
