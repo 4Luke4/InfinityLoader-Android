@@ -17,19 +17,25 @@ backend works, what it proves before it patches, and what remains unverified.
 
 | # | Fact | Evidence |
 | --- | --- | --- |
-| 1 | The relocator's encodings match the NDK assembler: every golden word in `tests/test_arm64_insn.cpp` was produced by `clang --target=aarch64-linux-android21 -march=armv8.5-a -c` and read back with `llvm-objdump -d` (command in the file header). | `nix develop -c ctest --test-dir build/host` |
+| 1 | The relocator's encodings match the NDK assembler: every golden word in `tests/test_arm64_insn.cpp` was produced by `clang --target=aarch64-linux-android21 -march=armv8.5-a -c` and read back with `llvm-objdump -d`; ADRP was linked with `ld.lld` at a fixed address first, and `b .-0x8000000` needs a 128 MiB `.skip` (commands in the file header). | `nix develop -c ctest --test-dir build/host` |
 | 2 | A relocated PC-relative instruction still reaches the same absolute destination, for 20,000 deterministic random (instruction, old pc, new pc) triples covering near and far placements. | `test_fuzz_semantics` |
 | 3 | Real execution: a function whose first four instructions are `ldr x2,<lit>`, `adr x3,<lit>`, `cbz x0,+16`, `add` returns the same values hooked and un-hooked, with a 4-byte `b` patch (1 stolen instruction) **and** a 16-byte patch (4 stolen instructions); the bytes are restored exactly on removal. | `tests/test_hook_aarch64.cpp` under `qemu-aarch64` 11.1.2 (`tools/run_qemu_tests.sh`) |
-| 4 | Refusals work: unknown size, misaligned target, function shorter than the patch, branch into the overwritten bytes (16-byte patch only; the same function is hookable with a 4-byte patch), exclusive load, `bti c` first instruction, overlapping hook, double removal. | same test |
+| 4 | Refusals work: a stolen instruction writing x16 (while the same register used beyond the patch is accepted), unknown size, misaligned target, function shorter than the patch, branch into the overwritten bytes (16-byte patch only; the same function is hookable with a 4-byte patch), exclusive load, `bti c` first instruction, overlapping hook, double removal. | same test |
 | 5 | Mutation check: disabling the `cbz` relocation makes `test_arm64_insn` fail with specific `CHECK FAILED` lines. | run during development |
-| 6 | NDK executables are dynamic bionic binaries and cannot run under qemu-user on a glibc host. A **static** build works if the TLS segment is 64-byte aligned and the platform level is >= 29 (lower levels use emulated TLS, so an aligned `__thread` variable never reaches the TLS segment). | spike: static `clang` API 21 aborted with "TLS segment is underaligned"; API 29 + aligned `__thread` ran |
+| 6 | The real `CTlkTable::AddTlkFile` prologue (2.7.3.2 arm64: `stp x22,x21,[sp,#-0x30]!` / `stp x20,x19,[sp,#0x10]` / `stp x29,x30,[sp,#0x20]` / `add x29,sp,#0x20`) names no x16/x17, so the scratch-register guard (decision 1) does not refuse it. | `python3 tools/analyze_lib.py --game Gate_2.7 --abi arm64-v8a disasm --symbol "CTlkTable::AddTlkFile(int, CString const&)"`; words assembled and checked in `test_scratch_register_guard` |
+| 7 | NDK executables are dynamic bionic binaries and cannot run under qemu-user on a glibc host. A **static** build works if the TLS segment is 64-byte aligned and the platform level is >= 29 (lower levels use emulated TLS, so an aligned `__thread` variable never reaches the TLS segment). | spike: static `clang` API 21 aborted with "TLS segment is underaligned"; API 29 + aligned `__thread` ran |
 
 ## Decision
 
 1. **Entry patch.** `b <replacement>` (4 bytes) when the replacement is within +-128 MiB, otherwise
-   `ldr x16,#8; br x16; .quad replacement` (16 bytes). Only x16 (IP0), a scratch register by AAPCS64,
-   is clobbered. Consequence: a function that *expects* x16/x17 live on entry (a PLT/linker veneer) must
-   not be hooked.
+   `ldr x16,#8; br x16; .quad replacement` (16 bytes). x16/x17 (IP0/IP1) are dead at a function's
+   entry under AAPCS64, but they are ordinary temporaries further in (compilers use them for big frames,
+   e.g. `mov x16,#0x1010; sub sp,sp,x16`). The entry patch, the trampoline's jump-back (x16) and the
+   relocation expansions (x16/x17) clobber them, so the backend **refuses any stolen instruction that
+   names x16/x17** (`may_clobber_scratch_register`: destination/transfer register, and the second
+   register of load/store pairs; branch classes are exempt). It is deliberately conservative: it also
+   refuses stores of x16/x17. A function that expects x16/x17 live on entry (a PLT/linker veneer) must
+   not be hooked either; that case is not detectable and is the caller's responsibility.
 2. **Relocation by re-encode-or-expand.** The trampoline is mapped wherever the kernel chooses, so most
    PC-relative displacements will not fit after the move (`b.cond`/`cbz`/`ldr`-literal reach 1 MiB,
    `tbz` 32 KiB, `adr` 1 MiB, `b`/`bl` 128 MiB). Each such instruction is re-encoded when it fits and
