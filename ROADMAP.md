@@ -1,0 +1,38 @@
+# Roadmap
+
+Status legend: ✅ done · 🚧 in progress · ⬜ planned · ❓ needs verification first.
+Nothing below is promised for a date. Every ❓ item is a fact that must be checked on a real device or
+against the game libraries before dependent work starts (this project does not guess).
+
+## Foundation (this repository)
+
+- ✅ Reproducible Nix dev shell, `hk` hooks, CI, release automation, Dependabot.
+- ✅ Resolver core: pattern scanner, ELF dynamic symbol reader, module lookup, host unit tests.
+- ✅ Build for all four ABIs with structural verification.
+
+## Milestone 1 - first code running inside the game
+
+1. ❓ Confirm the loader is picked up through a `DT_NEEDED` patch on a real device for all five games,
+   and that the games still start after re-signing (Play licensing is present, see ADR-0001).
+2. ⬜ Logcat-only "hello" module proving the constructor runs before the engine initialises.
+3. ⬜ Run the resolver against the real `libBaldursGate.so` of every game: report which candidate hook
+   targets are exported (tier 1) and which need patterns (tier 2).
+
+## Milestone 2 - hooks
+
+4. ⬜ AArch64 inline-hook backend: instruction relocation, W^X-safe patching, trampoline pool, tests.
+5. ⬜ ARMv7 (ARM + Thumb-2) backend.
+6. ⬜ x86_64 and x86 backends (emulators / Chromebooks).
+7. ⬜ Data-driven target tables per game version (symbols and patterns, no addresses).
+
+## Milestone 3 - Lua
+
+8. ❓ Identify the engine's embedded Lua version from its 139 exported `lua_*`/`luaL_*` symbols and decide
+   whether the engine's own VM can be driven directly (ADR-0001 §4).
+9. ⬜ Lua bridge used by EEex-Android.
+
+## Later
+
+- ⬜ Release artifact signing / provenance attestation.
+- ⬜ Performance budget tests (hook overhead measured on a mid-range device).
+- ⬜ Game version 2.8 support once it ships.
