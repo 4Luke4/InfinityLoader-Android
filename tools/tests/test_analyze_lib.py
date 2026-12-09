@@ -200,5 +200,43 @@ class ErrorTests(unittest.TestCase):
             al.find_apk("definitely-not-a-game-name")
 
 
+class SymbolsTests(unittest.TestCase):
+    """`symbols --mangled` must ask llvm-readelf for raw names (no --demangle) and match on them."""
+
+    LINE = "   1: 000000000095c9c4   116 FUNC    GLOBAL DEFAULT    12 _ZN7CStringC1EPKc"
+
+    def run_symbols(self, mangled):
+        from argparse import Namespace
+        from contextlib import redirect_stderr, redirect_stdout
+        from io import StringIO
+        from unittest import mock
+
+        calls = []
+
+        def fake_run_tool(tool, argv, lib):
+            calls.append(argv)
+            return self.LINE
+
+        args = Namespace(regex="CStringC1", functions=False, mangled=mangled)
+        out = StringIO()
+        with (
+            mock.patch.object(al, "run_tool", fake_run_tool),
+            redirect_stdout(out),
+            redirect_stderr(StringIO()),
+        ):
+            rc = al.cmd_symbols(None, args)
+        return rc, calls[0], out.getvalue()
+
+    def test_mangled_flag_drops_demangling(self):
+        rc, argv, out = self.run_symbols(True)
+        self.assertEqual(rc, 0)
+        self.assertNotIn("--demangle", argv)
+        self.assertIn("_ZN7CStringC1EPKc", out)
+
+    def test_default_still_demangles(self):
+        _, argv, _ = self.run_symbols(False)
+        self.assertIn("--demangle", argv)
+
+
 if __name__ == "__main__":
     unittest.main()
