@@ -2,8 +2,11 @@
 
 - One concern per file. `entry.cpp` is the only file that runs code on library load and is compiled into
   `libInfinityLoader.so` only (never into tests).
+- `arm64_insn.cpp` is the pure (arch-independent) AArch64 relocator; `hook_backend_aarch64.cpp` is the
+  only implemented backend (ADR-0003). Change them together with `tests/test_arm64_insn.cpp` /
+  `tests/test_hook_aarch64.cpp`.
 - `hook_backend_<isa>.cpp` are guarded by the compiler's architecture macro; exactly one is active.
-  They return `NotImplemented` until written. Implementing one means: instruction relocation tests,
+  The unimplemented ones return `NotImplemented` until written. Implementing one means: instruction relocation tests,
   W^X-safe patching, no allocation in the trampoline, and an update to `ROADMAP.md` + ADR facts.
 - Never read memory without bounds checks when parsing ELF data (`elf_symbols.cpp` shows the pattern:
   bounded `memchr` before `strcmp`).

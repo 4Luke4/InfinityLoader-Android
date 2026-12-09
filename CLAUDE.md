@@ -36,5 +36,6 @@ Other key files: `README.md`, `ROADMAP.md`, `CHANGELOG.md` (Keep a Changelog), `
 ```sh
 nix develop -c hk check --all                 # lint (same as CI)
 nix develop -c tools/build_android.sh         # 4-ABI NDK build + verification
+nix develop -c tools/run_qemu_tests.sh #  AArch64 relocator/hook tests under qemu-user
 nix develop -c python3 -m unittest discover -s tools/tests -t tools
 ```
