@@ -23,6 +23,10 @@ project(InfinityLoaderAndroid VERSION ${IL_VERSION_CORE} LANGUAGES CXX)
 
 option(IL_BUILD_TESTS "Build host-side unit tests" OFF)
 option(IL_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
+# Cross-built AArch64 tests run on an x86_64 host under qemu-user. They are *static* NDK
+# executables (a dynamic bionic binary needs /system/bin/linker64, which a Linux host lacks), and
+# the NDK ships liblog only as a shared library, so such builds log to stderr instead.
+option(IL_QEMU_STATIC_TESTS "Android build of the qemu-runnable static tests (needs IL_BUILD_TESTS)" OFF)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -56,7 +60,9 @@ target_compile_options(infinityloader_core PRIVATE
 if(IL_WARNINGS_AS_ERRORS)
     target_compile_options(infinityloader_core PRIVATE -Werror)
 endif()
-if(ANDROID)
+if(IL_QEMU_STATIC_TESTS)
+    target_compile_definitions(infinityloader_core PUBLIC IL_LOG_STDERR=1)
+elseif(ANDROID)
     target_link_libraries(infinityloader_core PUBLIC log)
 endif()
 

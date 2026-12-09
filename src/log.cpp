@@ -6,7 +6,9 @@
 #include <cstdarg>
 #include <cstdio>
 
-#if defined(__ANDROID__)
+// IL_LOG_STDERR forces the stderr path on Android too (static qemu test builds, see
+// CMakeLists.txt).
+#if defined(__ANDROID__) && !defined(IL_LOG_STDERR)
 #include <android/log.h>
 #endif
 
@@ -19,7 +21,7 @@ constexpr const char* kTag = "InfinityLoader";
 void log(LogLevel level, const char* fmt, ...) noexcept {
     va_list args;
     va_start(args, fmt);
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) && !defined(IL_LOG_STDERR)
     // Map our levels onto Android's priorities. logcat filters by these, so
     // `adb logcat InfinityLoader:W *:S` shows only warnings and errors.
     int priority = ANDROID_LOG_INFO;

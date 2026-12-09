@@ -103,6 +103,7 @@
               android.androidsdk
               jdk17_headless # required by apksigner
               patchelf
+              qemu-user # qemu-aarch64: runs the cross-built AArch64 hook tests (tools/run_qemu_tests.sh)
             ]);
 
             ANDROID_SDK_ROOT = sdkRoot;
