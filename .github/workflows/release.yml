@@ -9,9 +9,10 @@ name: Release
 #                    drift apart.
 #   2. mode=publish  After that PR is merged: verifies VERSION/CHANGELOG are in sync,
 #                    that CI passed for this exact commit and that the tag does not
-#                    exist, builds libInfinityLoader.so for every ABI, refuses to
-#                    attach any APK/AAB/OBB (LICENSE.md section 4), and creates the
-#                    git tag plus the GitHub (pre-)release.
+#                    exist, builds libInfinityLoader.so for every ABI (verification only),
+#                    and creates the git tag plus a GitHub (pre-)release that carries NO
+#                    downloadable files: users get the loader through the EEex-Android
+#                    release, which builds it from the tagged commit (its tools/loader.lock.json).
 #
 # `prerelease` selects a pre-release series (alpha/beta/rc); leave it at `none` for a
 # stable release. Both kinds follow SemVer 2.0.0 precedence rules.
@@ -156,21 +157,8 @@ jobs:
           shell: default
           save-cache: 'false' # CI owns cache saving; releases only read it
 
-      - name: Build and verify all ABIs
+      - name: Build and verify all ABIs (nothing is uploaded)
         run: nix develop -c tools/build_android.sh
-
-      - name: Collect release assets
-        id: assets
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
-            cp "build/android/$abi/libInfinityLoader.so" "dist/libInfinityLoader-$abi.so"
-          done
-          (cd dist && sha256sum ./* > SHA256SUMS)
-          ls -l dist
-          # Independent second guard against shipping game files.
-          python3 tools/release.py check-assets dist/*
 
       - name: Create tag and GitHub release
         env:
@@ -183,13 +171,18 @@ jobs:
           {
             echo
             echo "---"
-            echo "> **This is not an installer.** InfinityLoader-Android is the engine layer of"
-            echo "> [EEex-Android](https://github.com/4Luke4/EEex-Android). Do not download these files to"
-            echo "> install EEex: the matching loader is bundled in the EEex-Android releases that follow"
-            echo "> \`v0.1.0-alpha.1\`. Follow the EEex-Android patching guide instead."
+            echo "> **This is not an installer, and it has no downloadable files.** InfinityLoader-Android is the"
+            echo "> engine layer of [EEex-Android](https://github.com/4Luke4/EEex-Android). The EEex-Android release"
+            echo "> workflow builds the loader from this tag and bundles it. Follow the EEex-Android patching guide."
           } >> "$RUNNER_TEMP/notes.md"
           flags=()
           [[ "$PRERELEASE" == "true" ]] && flags+=(--prerelease)
-          gh release create "v$VERSION" dist/* \
+          gh release create "v$VERSION" \
             --target "${{ github.sha }}" --title "v$VERSION" \
             --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
+          # Guard (LICENSE.md section 4 and the single-download policy): the release must have no assets.
+          count=$(gh release view "v$VERSION" --json assets --jq '.assets | length')
+          if [[ "$count" != "0" ]]; then
+            echo "::error title=Release has downloadable files::v$VERSION has $count asset(s). Releases must carry none; delete them."
+            exit 1
+          fi
