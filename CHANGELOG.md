@@ -10,6 +10,8 @@ they drift). While the version is `0.y.z` the public API is not stable.
 
 ## [Unreleased]
 
+## [0.1.0-alpha.2] - 2026-12-11
+
 ### Added
 
 - `SECURITY.md` (private vulnerability reporting policy), CodeQL code scanning (`actions`, `python`, `c-cpp`) and issue
@@ -27,6 +29,7 @@ they drift). While the version is `0.y.z` the public API is not stable.
 - Release tooling: pull-request references in generated changelog entries are now clickable links, and a commit
   that already edited `CHANGELOG.md` no longer gets a second, auto-generated entry (the `[0.1.0-alpha.1]` section
   of this file had such duplicates, now removed).
+- **hook:** keep PROT_EXEC on code pages while patching them ([#6](https://github.com/4Luke4/InfinityLoader-Android/pull/6))
 
 ## [0.1.0-alpha.1] - 2026-12-09
 
@@ -59,5 +62,6 @@ they drift). While the version is `0.y.z` the public API is not stable.
   `resolve_symbol` and `install_hook`, so clients can use the hook engine without importing more symbols
   (ADR-0004).
 
-[Unreleased]: https://github.com/4Luke4/InfinityLoader-Android/compare/v0.1.0-alpha.1...HEAD
+[Unreleased]: https://github.com/4Luke4/InfinityLoader-Android/compare/v0.1.0-alpha.2...HEAD
+[0.1.0-alpha.2]: https://github.com/4Luke4/InfinityLoader-Android/compare/v0.1.0-alpha.1...v0.1.0-alpha.2
 [0.1.0-alpha.1]: https://github.com/4Luke4/InfinityLoader-Android/releases/tag/v0.1.0-alpha.1
