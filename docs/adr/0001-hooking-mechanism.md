@@ -15,7 +15,7 @@ mechanism has to be re-decided from first principles.
 
 ## Verified facts
 
-Gathered read-only from the five APKs in `apk/` (never committed). "BG" = Baldur's Gate EE 2.7.3.2,
+Gathered read-only from the five APKs in the local APK folder outside the repository (never committed). "BG" = Baldur's Gate EE 2.7.3.2,
 "PST" = Planescape: Torment EE 3.2.2.0. Method: read the `.so` from the ZIP into memory and inspect it
 with `readelf`; inspect the manifest with the `android` CLI and a minimal AXML reader.
 

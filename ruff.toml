@@ -1,7 +1,7 @@
 # Ruff configuration (lint + format) for the Python tooling under tools/.
 line-length = 120
 target-version = "py311"
-extend-exclude = ["build", "apk"]
+extend-exclude = ["build"]
 
 [lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "C4"]

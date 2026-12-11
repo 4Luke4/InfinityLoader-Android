@@ -53,7 +53,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-APK_DIR = ROOT / "apk"
+# The game APKs are shared by InfinityLoader-Android and EEex-Android, so they live OUTSIDE both
+# repositories, in a folder next to them (``<workspace>/apk``). Where to look is resolved by
+# ``resolve_apk_dir`` below: ``--apk-dir`` > ``$GAME_APK_DIR`` > this default.
+APK_DIR_ENV = "GAME_APK_DIR"
+DEFAULT_APK_DIR = ROOT.parent / "apk"
 
 # Library name inside every Beamdog APK (ADR-0001, "Verified facts").
 LIB_NAME = "libBaldursGate.so"
@@ -84,8 +88,16 @@ class AnalysisError(Exception):
 # --------------------------------------------------------------------------------------------
 
 
-def find_apk(game: str, version: str | None = None) -> Path:
-    """Resolve ``--game`` to an APK under ``apk/``.
+def resolve_apk_dir(explicit: str | None = None) -> Path:
+    """Folder searched for game APKs: ``--apk-dir``, else ``$GAME_APK_DIR``, else ``<repo>/../apk``."""
+    if explicit:
+        return Path(explicit).expanduser()
+    from_env = os.environ.get(APK_DIR_ENV)
+    return Path(from_env).expanduser() if from_env else DEFAULT_APK_DIR
+
+
+def find_apk(game: str, version: str | None = None, apk_dir: Path | None = None) -> Path:
+    """Resolve ``--game`` to an APK under the APK folder (see ``resolve_apk_dir``).
 
     ``game`` is matched case-insensitively against the APK file name (e.g. ``"Siege"``), or it may be
     a direct path.  Exactly one APK must match so the evidence is unambiguous.
@@ -93,16 +105,20 @@ def find_apk(game: str, version: str | None = None) -> Path:
     direct = Path(game)
     if direct.is_file():
         return direct
-    if not APK_DIR.is_dir():
-        raise AnalysisError(f"no apk/ directory at {APK_DIR}; put the APKs there (it is git-ignored)")
+    apk_dir = apk_dir if apk_dir is not None else resolve_apk_dir()
+    if not apk_dir.is_dir():
+        raise AnalysisError(
+            f"no APK directory at {apk_dir}. Pass --apk-dir, set ${APK_DIR_ENV}, or put the APKs in "
+            f"{DEFAULT_APK_DIR} (outside both git repositories; they must never be committed)"
+        )
     needle = game.lower()
     candidates = [
-        p for p in sorted(APK_DIR.rglob("*.apk")) if needle in p.name.lower() and (version is None or version in str(p))
+        p for p in sorted(apk_dir.rglob("*.apk")) if needle in p.name.lower() and (version is None or version in str(p))
     ]
     if len(candidates) != 1:
         names = ", ".join(p.name for p in candidates) or "none"
         raise AnalysisError(
-            f"--game {game!r} must match exactly one APK under {APK_DIR} (matched: {names}). "
+            f"--game {game!r} must match exactly one APK under {apk_dir} (matched: {names}). "
             "Use a more specific name or pass the APK path."
         )
     return candidates[0]
@@ -502,8 +518,9 @@ def cmd_disasm(lib: MemfdFile, args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0], formatter_class=argparse.RawTextHelpFormatter)
-    ap.add_argument("--game", required=True, help="substring of the APK name under apk/ (or an APK path)")
-    ap.add_argument("--apk-version", help="restrict to apk/<version>/ (e.g. 2.7.3.2)")
+    ap.add_argument("--game", required=True, help="substring of the APK name under the APK folder (or an APK path)")
+    ap.add_argument("--apk-dir", help=f"folder with the game APKs (default: ${APK_DIR_ENV}, else {DEFAULT_APK_DIR})")
+    ap.add_argument("--apk-version", help="restrict to <apk-dir>/<version>/ (e.g. 2.7.3.2)")
     ap.add_argument("--abi", default="arm64-v8a", choices=ABIS)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -538,7 +555,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.cmd == "disasm" and args.start and not args.stop:
             raise AnalysisError("--start requires --stop")
-        apk = find_apk(args.game, args.apk_version)
+        apk = find_apk(args.game, args.apk_version, resolve_apk_dir(args.apk_dir))
         data = read_library(apk, args.abi)
         digest = hashlib.sha256(data).hexdigest()
         print(

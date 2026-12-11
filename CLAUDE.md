@@ -9,7 +9,7 @@ This file is the **index**: read it first, then the nested `CLAUDE.md` of the di
    inspecting them, and be recorded with evidence in `docs/adr/`. Mark anything unverified *pending*.
 2. **Clean-room.** Never copy or paraphrase upstream InfinityLoader/EEex code (no license). Only
    public Lua API names/signatures may be reproduced. See `CONTRIBUTING.md` §1.
-3. **No game files in git.** `apk/` is git-ignored local analysis input. Never commit/release APK, AAB,
+3. **No game files in git.** Game APKs used for analysis live outside both repos (workspace `../apk`, or `--apk-dir` / `$GAME_APK_DIR`). Never commit/release APK, AAB,
    OBB, game `.so`s or keys. Read APKs in memory (e.g. `os.memfd_create` + `readelf`) rather than
    extracting them to disk.
 4. **Stubs fail loudly:** `Status::NotImplemented`, never a fake success.
@@ -28,7 +28,7 @@ This file is the **index**: read it first, then the nested `CLAUDE.md` of the di
 | `docs/` | decisions and architecture | [docs/CLAUDE.md](docs/CLAUDE.md) |
 | `.github/` | workflows, Dependabot | [.github/CLAUDE.md](.github/CLAUDE.md) |
 
-Other key files: `README.md`, `ROADMAP.md`, `CHANGELOG.md` (Keep a Changelog), `VERSION`,
+Other key files: `README.md`, `SECURITY.md`, `ROADMAP.md`, `CHANGELOG.md` (Keep a Changelog), `VERSION`,
 `flake.nix`, `hk.pkl`, `CMakeLists.txt`.
 
 ## Quick commands

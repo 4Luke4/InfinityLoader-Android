@@ -179,6 +179,15 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/release.py notes --version "$VERSION" > "$RUNNER_TEMP/notes.md"
+          # Every release page repeats the "do not install this on its own" warning (README.md).
+          {
+            echo
+            echo "---"
+            echo "> **This is not an installer.** InfinityLoader-Android is the engine layer of"
+            echo "> [EEex-Android](https://github.com/4Luke4/EEex-Android). Do not download these files to"
+            echo "> install EEex: the matching loader is bundled in the EEex-Android releases that follow"
+            echo "> \`v0.1.0-alpha.1\`. Follow the EEex-Android patching guide instead."
+          } >> "$RUNNER_TEMP/notes.md"
           flags=()
           [[ "$PRERELEASE" == "true" ]] && flags+=(--prerelease)
           gh release create "v$VERSION" dist/* \

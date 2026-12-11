@@ -1,6 +1,7 @@
 # InfinityLoader-Android
 
 [![CI](https://github.com/4Luke4/InfinityLoader-Android/actions/workflows/ci.yml/badge.svg)](https://github.com/4Luke4/InfinityLoader-Android/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/4Luke4/InfinityLoader-Android/actions/workflows/codeql.yml/badge.svg)](https://github.com/4Luke4/InfinityLoader-Android/actions/workflows/codeql.yml)
 [![Commit messages](https://github.com/4Luke4/InfinityLoader-Android/actions/workflows/commitlint.yml/badge.svg)](https://github.com/4Luke4/InfinityLoader-Android/actions/workflows/commitlint.yml)
 [![Release](https://github.com/4Luke4/InfinityLoader-Android/actions/workflows/release.yml/badge.svg)](https://github.com/4Luke4/InfinityLoader-Android/actions/workflows/release.yml)
 ![License: source-available](https://img.shields.io/badge/license-source--available%20(proprietary)-red)
@@ -11,6 +12,15 @@
 [![Keep a Changelog](https://img.shields.io/badge/changelog-Keep%20a%20Changelog%201.1.0-E05735)](https://keepachangelog.com/en/1.1.0/)
 [![SemVer](https://img.shields.io/badge/semver-2.0.0-3F4551)](https://semver.org/spec/v2.0.0.html)
 [![Built with Nix](https://img.shields.io/badge/built%20with-Nix-5277C3?logo=nixos&logoColor=white)](https://nixos.org)
+
+> [!IMPORTANT]
+> **This repository is NOT intended to be used for installing EEex.** InfinityLoader-Android is only the
+> engine layer of [EEex-Android](https://github.com/4Luke4/EEex-Android). Download the files you need from
+> the **EEex-Android** releases and follow its
+> [patching guide](https://github.com/4Luke4/EEex-Android/blob/main/docs/PATCHING.md): the matching loader
+> library is bundled with every EEex-Android release after `v0.1.0-alpha.1`, so you never need to pick a
+> release here. (Until that EEex-Android release exists, its guide explains which loader release to take.)
+> Releases of this repository exist for the EEex-Android build and for people working on the loader itself.
 
 > **Status: early scaffold.** The loader's plumbing (symbol/pattern resolution, module registry, build,
 > CI, release automation) exists and is tested on a host machine. The AArch64 hook backend and the client
@@ -67,7 +77,8 @@ nix develop -c hk check --all            # every lint hook, same as CI
 | `tools/` | release automation, commit lint, Android build + verification scripts |
 | `docs/` | architecture and decision records |
 | `.github/` | workflows, Dependabot, CODEOWNERS |
-| `apk/` | **git-ignored** local copies of game APKs used for analysis. Never committed. |
+
+Found a vulnerability? Report it privately as described in [SECURITY.md](SECURITY.md).
 
 AI-assisted contributors: start at [CLAUDE.md](CLAUDE.md).
 

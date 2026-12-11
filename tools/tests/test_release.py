@@ -134,6 +134,24 @@ class ChangelogTests(unittest.TestCase):
         section = second.split("## [0.2.1]")[1].split("## [0.2.0]")[0]
         self.assertNotIn("Manual entry", section)
 
+    def test_pr_references_become_links(self):
+        out = release.update_changelog(
+            CHANGELOG, "0.2.0", "2026-01-02", [commit("feat", "new hook (#7)", "hook")], "v0.1.0"
+        )  # fmt: skip
+        self.assertIn("- **hook:** new hook ([#7](https://github.com/example/repo/pull/7))", out)
+        self.assertNotIn(" (#7)", out)
+
+    def test_commit_with_a_hand_written_entry_is_not_duplicated(self):
+        # The author edited CHANGELOG.md in the same (squashed) commit: only the manual bullet may appear.
+        done = Commit("b" * 40, "feat", None, "Manual entry again (#3)", False, curated=True)
+        out = release.update_changelog(CHANGELOG, "0.2.0", "2026-01-02", [done, commit("fix", "other")], "v0.1.0")
+        self.assertEqual(out.count("Manual entry"), 1)
+        self.assertNotIn("again", out)
+        self.assertIn("- other", out)
+
+    def test_render_entry_without_repo_url_keeps_text(self):
+        self.assertEqual(release.render_entry(commit("feat", "x (#1)")), "- x (#1)")
+
     def test_empty_release_is_refused(self):
         empty = CHANGELOG.replace("### Added\n\n- Manual entry\n\n", "")
         with self.assertRaisesRegex(ReleaseError, "nothing to put"):

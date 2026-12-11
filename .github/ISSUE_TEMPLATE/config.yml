@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/4Luke4/InfinityLoader-Android/security/advisories/new
+    about: Report security problems privately here. Never in a public issue (see SECURITY.md).
+  - name: Problem with installing or patching a game, the patcher, the Lua API, the dialog.tlk override
+    url: https://github.com/4Luke4/EEex-Android/issues/new/choose
+    about: That belongs in the EEex-Android repository.

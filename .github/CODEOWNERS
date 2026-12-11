@@ -5,6 +5,7 @@
 # Security- and release-sensitive files: always require owner review.
 /.github/               @4Luke4
 /LICENSE.md             @4Luke4
+/SECURITY.md            @4Luke4
 /tools/release.py       @4Luke4
 /flake.nix              @4Luke4
 /flake.lock             @4Luke4
