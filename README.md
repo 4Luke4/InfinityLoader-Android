@@ -18,9 +18,9 @@
 > engine layer of [EEex-Android](https://github.com/4Luke4/EEex-Android). Download the files you need from
 > the **EEex-Android** releases and follow its
 > [patching guide](https://github.com/4Luke4/EEex-Android/blob/main/docs/PATCHING.md): the matching loader
-> library is bundled with every EEex-Android release after `v0.1.0-alpha.1`, so you never need to pick a
-> release here. (Until that EEex-Android release exists, its guide explains which loader release to take.)
-> Releases of this repository exist for the EEex-Android build and for people working on the loader itself.
+> library is built from this repository's tagged source and bundled with every EEex-Android release after
+> `v0.1.0-alpha.1`, so you never need to pick a release here. The releases of this repository carry notes only,
+> no downloadable files.
 
 > **Status: early scaffold.** The loader's plumbing (symbol/pattern resolution, module registry, build,
 > CI, release automation) exists and is tested on a host machine. The AArch64 hook backend and the client
@@ -85,5 +85,5 @@ AI-assisted contributors: start at [CLAUDE.md](CLAUDE.md).
 ## Legal
 
 This project is **source-available, not open source**: see [LICENSE.md](LICENSE.md). It contains and
-distributes **no game files**, and releases contain only this project's own libraries. You need your
+distributes **no game files**, and its releases carry no downloadable files (EEex-Android builds the loader from the tagged source). You need your
 own legally purchased copy of each game. Not affiliated with Beamdog or the owners of the games.

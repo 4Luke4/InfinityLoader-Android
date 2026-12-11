@@ -79,7 +79,8 @@ Keep commits small and reviewable; one logical change each.
    [SemVer](https://semver.org/spec/v2.0.0.html) number from the commits since the last stable tag,
    updates `VERSION` and `CHANGELOG.md`, and opens a PR. After merging it, run the workflow again with
    `mode=publish`. `tools/release.py check` (also run in CI) fails if `VERSION` and the changelog drift.
-5. Releases contain only `libInfinityLoader-<abi>.so` and `SHA256SUMS`. Never add APK/AAB/OBB.
+5. Releases carry **no downloadable files** (the release workflow fails if they do): EEex-Android builds the loader
+   from the tagged commit and ships it. Never add APK/AAB/OBB or any binary.
 
 ## 7. Dependencies and Dependabot
 

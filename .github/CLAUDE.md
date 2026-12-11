@@ -4,8 +4,8 @@
   for documentation-only changes. `ci-ok` is the single required check.
 - Toolchain comes from the Nix composite action `actions/setup-nix` (one place for caching policy).
 - Failures must carry actionable annotations (`::error title=...::how to reproduce`), never a bare exit code.
-- `release.yml` is two-step (prepare PR, then publish) and must keep the asset guard that rejects
-  APK/AAB/OBB. Never add upload steps that publish binaries as CI artifacts either.
+- `release.yml` is two-step (prepare PR, then publish) and must keep the guard that fails when the release has
+  any asset: releases carry no binaries (EEex-Android builds the loader from the tag). Never add upload steps that publish binaries as CI artifacts either.
 - Dependabot: ecosystems must exist in GitHub's official supported list; pinned deps go in `ignore:`.
 - Run `actionlint` (via `hk check --all`) after any workflow change.
 - `codeql.yml`: advanced CodeQL setup (actions + python without a build, c-cpp via the real arm64-v8a NDK build under
