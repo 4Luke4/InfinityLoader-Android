@@ -8,3 +8,7 @@
   APK/AAB/OBB. Never add upload steps that publish binaries as CI artifacts either.
 - Dependabot: ecosystems must exist in GitHub's official supported list; pinned deps go in `ignore:`.
 - Run `actionlint` (via `hk check --all`) after any workflow change.
+- `codeql.yml`: advanced CodeQL setup (actions + python without a build, c-cpp via the real arm64-v8a NDK build under
+  Nix). Code-scanning *default setup* must stay off or uploads are rejected. When CI is green but CodeQL c-cpp reports
+  "no source code seen", the compiler was not traced: fix the build step, do not weaken the analysis.
+  `dependabot-automerge.yml` lists `CodeQL` in its `workflow_run` trigger so the last workflow to finish merges.

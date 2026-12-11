@@ -9,7 +9,7 @@ name: Dependabot auto-merge
 # It does not rely on branch protection: it inspects the PR's checks itself.
 on:
   workflow_run:
-    workflows: [CI, Commit messages]
+    workflows: [CI, Commit messages, CodeQL]
     types: [completed]
 
 permissions:

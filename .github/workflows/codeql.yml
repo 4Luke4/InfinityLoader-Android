@@ -1,0 +1,95 @@
+name: CodeQL
+
+# Static security analysis (GitHub code scanning). Results appear under Security -> Code scanning.
+#
+# Languages and why each uses the build mode it does:
+#   * actions  (the workflows themselves: script injection, over-broad tokens)  -> build-mode none
+#   * python   (tools/: release, patcher, analysis scripts)                      -> build-mode none
+#   * c-cpp    (the native library)                                              -> build-mode manual
+#     `none` would skip the preprocessor configuration of the real build, so the `__ANDROID__` /
+#     per-architecture `#ifdef` code paths (the hook backends!) would be analysed wrongly or not
+#     at all. We therefore compile the real arm64-v8a Android library, with the same pinned NDK
+#     as CI (via the Nix dev shell), while CodeQL traces the compiler calls.
+#
+# Cost control (Actions minutes are limited):
+#   * documentation-only pull requests do not start it (`paths-ignore`);
+#   * superseded runs are cancelled, every job has a timeout;
+#   * the Nix store comes from the cache that CI saves on `main`; this workflow never saves one;
+#   * only ONE ABI is built: the analysis is source-level, ABIs differ only by `#ifdef`s.
+#
+# Code scanning "default setup" must stay OFF for this repository: GitHub rejects results uploaded
+# by an advanced workflow like this one while default setup is enabled.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
+  pull_request:
+    paths-ignore: ["**.md", "docs/**"]
+  schedule:
+    # Weekly, so new CodeQL queries also cover code that has not changed. Off-peak, Wednesday.
+    - cron: "17 4 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ matrix.timeout }}
+    permissions:
+      contents: read
+      security-events: write # upload SARIF results
+      actions: read # lets code scanning read workflow run metadata
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+            timeout: 15
+          - language: python
+            build-mode: none
+            timeout: 15
+          - language: c-cpp
+            build-mode: manual
+            timeout: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          # security-and-quality = the default security queries plus maintainability/reliability ones.
+          queries: security-and-quality
+
+      - name: Set up the pinned Android toolchain (Nix)
+        if: matrix.build-mode == 'manual'
+        uses: ./.github/actions/setup-nix
+        with:
+          shell: default
+          save-cache: "false" # CI owns cache saving
+
+      - name: Build the native library (arm64-v8a) for CodeQL to observe
+        if: matrix.build-mode == 'manual'
+        run: nix develop -c tools/build_android.sh arm64-v8a
+
+      - name: Perform CodeQL analysis
+        id: analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"
+
+      - name: Explain a failure
+        if: failure()
+        run: |
+          msg="Open the failing step above. Usual causes: code-scanning default setup is enabled in Settings;"
+          msg="$msg or (c-cpp) 'no source code seen during the build', i.e. the compiler was not traced."
+          echo "::error title=CodeQL ${{ matrix.language }} failed::$msg"
