@@ -11,8 +11,8 @@ import struct
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
-from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -207,10 +207,10 @@ class ErrorTests(unittest.TestCase):
             al.find_apk("x", apk_dir=Path("/nonexistent/apk-dir"))
 
     def test_apk_dir_precedence_flag_then_env_then_default(self):
-        with mock.patch.dict(os.environ, {al.APK_DIR_ENV: "/from/env"}):
+        with unittest.mock.patch.dict(os.environ, {al.APK_DIR_ENV: "/from/env"}):
             self.assertEqual(al.resolve_apk_dir("/from/flag"), Path("/from/flag"))
             self.assertEqual(al.resolve_apk_dir(), Path("/from/env"))
-        with mock.patch.dict(os.environ, clear=True):
+        with unittest.mock.patch.dict(os.environ, clear=True):
             self.assertEqual(al.resolve_apk_dir(), al.DEFAULT_APK_DIR)
             self.assertEqual(al.DEFAULT_APK_DIR, al.ROOT.parent / "apk")
 
@@ -232,7 +232,6 @@ class SymbolsTests(unittest.TestCase):
         from argparse import Namespace
         from contextlib import redirect_stderr, redirect_stdout
         from io import StringIO
-        from unittest import mock
 
         calls = []
 
@@ -243,7 +242,7 @@ class SymbolsTests(unittest.TestCase):
         args = Namespace(regex="CStringC1", functions=False, mangled=mangled)
         out = StringIO()
         with (
-            mock.patch.object(al, "run_tool", fake_run_tool),
+            unittest.mock.patch.object(al, "run_tool", fake_run_tool),
             redirect_stdout(out),
             redirect_stderr(StringIO()),
         ):
