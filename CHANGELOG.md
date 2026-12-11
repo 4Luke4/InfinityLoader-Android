@@ -12,7 +12,7 @@ they drift). While the version is `0.y.z` the public API is not stable.
 
 ### Changed
 
-- Releases no longer attach `libInfinityLoader-<abi>.so` or `SHA256SUMS`: EEex-Android builds the loader from the
+- Releases after `v0.1.0-alpha.2` no longer attach `libInfinityLoader-<abi>.so` or `SHA256SUMS`: EEex-Android builds the loader from the
   tagged source and is the only place to download from. The release workflow fails if a release has any asset.
 
 ## [0.1.0-alpha.2] - 2026-12-11
