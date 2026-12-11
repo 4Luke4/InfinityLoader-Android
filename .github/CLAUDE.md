@@ -11,6 +11,8 @@
 - `codeql.yml`: advanced CodeQL setup (actions + python without a build, c-cpp via the real arm64-v8a NDK build under
   Nix). Code-scanning *default setup* must stay off or uploads are rejected. When CI is green but CodeQL c-cpp reports
   "no source code seen", the compiler was not traced: fix the build step, do not weaken the analysis.
+  The ruleset requires the `Analyze (c-cpp)` check, so the `pull_request` trigger must never have a path filter
+  (a filtered-out workflow never reports the check and the PR stays BLOCKED).
   `dependabot-automerge.yml` lists `CodeQL` in its `workflow_run` trigger so the last workflow to finish merges.
 - `ISSUE_TEMPLATE/` (bug report + feature request forms, `config.yml` disables blank issues and routes security reports to the private form) and
   `PULL_REQUEST_TEMPLATE.md` (Conventional-title reminder, verification, clean-room checklist). Keep the dropdown of game builds in
