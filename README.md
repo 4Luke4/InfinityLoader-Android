@@ -67,7 +67,6 @@ nix develop -c hk check --all            # every lint hook, same as CI
 | `tools/` | release automation, commit lint, Android build + verification scripts |
 | `docs/` | architecture and decision records |
 | `.github/` | workflows, Dependabot, CODEOWNERS |
-| `apk/` | **git-ignored** local copies of game APKs used for analysis. Never committed. |
 
 AI-assisted contributors: start at [CLAUDE.md](CLAUDE.md).
 

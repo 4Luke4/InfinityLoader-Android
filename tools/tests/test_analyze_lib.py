@@ -5,11 +5,14 @@ instructions, so every decoder is checked against a value computed by hand from 
 encoding tables (not against the tool's own output).
 """
 
+import os
 import re
 import struct
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -196,8 +199,28 @@ class ErrorTests(unittest.TestCase):
             al.parse_elf(b"\x7fELF" + bytes([1, 1, 1]) + bytes(100))
 
     def test_find_apk_requires_unique_match(self):
-        with self.assertRaises(al.AnalysisError):
-            al.find_apk("definitely-not-a-game-name")
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaisesRegex(al.AnalysisError, "exactly one APK"):
+            al.find_apk("definitely-not-a-game-name", apk_dir=Path(tmp))
+
+    def test_find_apk_missing_dir_names_every_way_to_fix_it(self):
+        with self.assertRaisesRegex(al.AnalysisError, r"--apk-dir.*GAME_APK_DIR"):
+            al.find_apk("x", apk_dir=Path("/nonexistent/apk-dir"))
+
+    def test_apk_dir_precedence_flag_then_env_then_default(self):
+        with mock.patch.dict(os.environ, {al.APK_DIR_ENV: "/from/env"}):
+            self.assertEqual(al.resolve_apk_dir("/from/flag"), Path("/from/flag"))
+            self.assertEqual(al.resolve_apk_dir(), Path("/from/env"))
+        with mock.patch.dict(os.environ, clear=True):
+            self.assertEqual(al.resolve_apk_dir(), al.DEFAULT_APK_DIR)
+            self.assertEqual(al.DEFAULT_APK_DIR, al.ROOT.parent / "apk")
+
+    def test_find_apk_filters_by_version_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for version in ("1.0", "2.0"):
+                (Path(tmp) / version).mkdir()
+                (Path(tmp) / version / "Game.apk").write_bytes(b"x")
+            found = al.find_apk("game", "2.0", Path(tmp))
+            self.assertEqual(found.parent.name, "2.0")
 
 
 class SymbolsTests(unittest.TestCase):

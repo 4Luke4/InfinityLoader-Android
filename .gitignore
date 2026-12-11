@@ -1,8 +1,8 @@
 # -----------------------------------------------------------------------------
-# Game content. The legally purchased APKs are used for local analysis only and
-# must NEVER be committed or released (see LICENSE.md section 4).
+# Game content. The legally purchased APKs are used for local analysis only (they
+# live outside the repositories, in a shared ../apk folder) and must NEVER be
+# committed or released (see LICENSE.md section 4).
 # -----------------------------------------------------------------------------
-/apk/
 *.apk
 *.aab
 *.apks

@@ -1,6 +1,6 @@
 # ADR-0002: Hook target for the `dialog.tlk` override tweak
 
-- **Status:** Proposed. Everything below is **static analysis** of the five APKs in `apk/`; nothing was
+- **Status:** Proposed. Everything below is **static analysis** of the five APKs in the local, uncommitted APK folder (`tools/analyze_lib.py --apk-dir`); nothing was
   executed on a device. Items marked *pending* must be confirmed on hardware before the hook ships.
 - **Date:** 2026-12-09
 - **Deciders:** project maintainer
