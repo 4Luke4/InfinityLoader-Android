@@ -22,9 +22,9 @@ name: CodeQL
 on:
   push:
     branches: [main]
-    paths-ignore: ["**.md", "docs/**"]
+    paths-ignore: ["**.md", "docs/**", ".github/ISSUE_TEMPLATE/**"]
   pull_request:
-    paths-ignore: ["**.md", "docs/**"]
+    paths-ignore: ["**.md", "docs/**", ".github/ISSUE_TEMPLATE/**"]
   schedule:
     # Weekly, so new CodeQL queries also cover code that has not changed. Off-peak, Wednesday.
     - cron: "17 4 * * 3"

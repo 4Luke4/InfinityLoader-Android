@@ -1,0 +1,41 @@
+name: Feature request
+description: Propose a new capability or an improvement
+title: "feat: "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This project is a **clean-room** implementation: describe behaviour and interfaces, and never paste
+        or paraphrase upstream InfinityLoader/EEex source code (CONTRIBUTING.md section 1).
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to do that is not possible or painful today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+    validations:
+      required: true
+  - type: textarea
+    id: target
+    attributes:
+      label: Engine function or architecture involved (if known)
+      description: Exported symbol name, ABI, or game build. State how you know it (tool, command), not a guess.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and ROADMAP.md.
+          required: true
+        - label: I did not paste upstream code or game files.
+          required: true

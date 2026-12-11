@@ -1,0 +1,80 @@
+name: Bug report
+description: Something does not work as documented (crash, wrong behaviour, build or CI failure)
+title: "bug: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Never attach game files (APK/AAB/OBB), signing keys or keystores.**
+        Security problems must **not** go here: use the private form linked in the issue chooser (SECURITY.md).
+  - type: dropdown
+    id: game
+    attributes:
+      label: Game and build
+      options:
+        - "Baldur's Gate: EE 2.7.3.2"
+        - "Baldur's Gate II: EE 2.7.3.2"
+        - "Icewind Dale: EE 2.7.3.2"
+        - "Siege of Dragonspear 2.7.3.2"
+        - "Planescape: Torment: EE 3.2.2.0"
+        - Other / not applicable
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Project version
+      description: "The libInfinityLoader release or commit (see the VERSION file or the release tag)."
+      placeholder: "v0.1.0-alpha.1 or a commit SHA"
+    validations:
+      required: true
+  - type: dropdown
+    id: abi
+    attributes:
+      label: CPU architecture (ABI)
+      options:
+        - arm64-v8a
+        - armeabi-v7a
+        - x86
+        - x86_64
+        - Not applicable (host build, CI, docs)
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version
+      placeholder: "Vendor model, Android 14"
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1.
+        2.
+        3.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: "Output of `adb logcat -s InfinityLoader` (for a crash: `adb logcat -b all -d` right after it, with the `Fatal signal` block). Or the failing CI step."
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched the existing issues.
+          required: true
+        - label: I attached no game files, signing keys or other secrets.
+          required: true
+        - label: This is not a security vulnerability (those go through SECURITY.md).
+          required: true
