@@ -33,6 +33,7 @@ Rules (all from the official specs)
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import datetime as dt
 import functools
 import re
@@ -142,6 +143,9 @@ class Commit:
     scope: str | None
     description: str
     breaking: bool
+    # True when this very commit also edited CHANGELOG.md: its author already wrote
+    # the user-facing entry by hand, so generating a second one would duplicate it.
+    curated: bool = False
 
     @classmethod
     def parse(cls, sha: str, subject: str, body: str) -> Commit | None:
@@ -200,6 +204,8 @@ def release_tags() -> list[SemVer]:
 
 def commits_since(ref: str | None) -> list[Commit]:
     rev_range = f"{ref}..HEAD" if ref else "HEAD"
+    # Commits that touched CHANGELOG.md carry a hand-written entry (see Commit.curated).
+    curated = set(git("log", "--no-merges", "--format=%H", rev_range, "--", CHANGELOG_FILE.name).split())
     raw = git("log", "--no-merges", "--format=%H%x1f%s%x1f%b%x1e", rev_range)
     commits = []
     for record in raw.split("\x1e"):
@@ -211,7 +217,7 @@ def commits_since(ref: str | None) -> list[Commit]:
         if commit is None:
             print(f"warning: ignoring non-conventional commit {sha[:8]}: {subject}", file=sys.stderr)
             continue
-        commits.append(commit)
+        commits.append(dataclasses.replace(commit, curated=sha in curated))
     return commits
 
 
@@ -282,10 +288,18 @@ def category_for(commit: Commit) -> str | None:
     }.get(commit.type) or ("Changed" if commit.breaking else None)
 
 
-def render_entry(commit: Commit) -> str:
+# GitHub's squash-merge appends " (#123)" to the subject. In a Markdown file that is plain text,
+# so it is rewritten into a link to the pull request.
+PR_REF_RE = re.compile(r"\(#(?P<number>\d+)\)")
+
+
+def render_entry(commit: Commit, repo_url: str | None = None) -> str:
     scope = f"**{commit.scope}:** " if commit.scope else ""
     breaking = "**BREAKING** " if commit.breaking else ""
-    return f"- {breaking}{scope}{commit.description}"
+    description = commit.description
+    if repo_url:
+        description = PR_REF_RE.sub(lambda m: f"([#{m['number']}]({repo_url}/pull/{m['number']}))", description)
+    return f"- {breaking}{scope}{description}"
 
 
 def parse_unreleased(text: str) -> dict[str, list[str]]:
@@ -325,12 +339,13 @@ def update_changelog(text: str, version: str, date: str, commits: list[Commit], 
     body_end = min(m.start() for m in (next_section, link_start) if m) if (next_section or link_start) else len(text)
     manual = parse_unreleased(text[match.end() : body_end])
 
+    repo_url = repository_url(text)
     entries = {cat: list(lines) for cat, lines in manual.items()}
     for commit in commits:
         category = category_for(commit)
-        if category is None:
+        if category is None or commit.curated:
             continue
-        entry = render_entry(commit)
+        entry = render_entry(commit, repo_url)
         if entry not in entries.setdefault(category, []):
             entries[category].append(entry)
     if not any(entries.values()):
@@ -342,13 +357,18 @@ def update_changelog(text: str, version: str, date: str, commits: list[Commit], 
     return update_links(new_text, version, previous_tag)
 
 
+def repository_url(text: str) -> str:
+    """Repository URL, derived from the ``[Unreleased]: <repo>/compare/...`` reference link."""
+    unreleased = next((m["url"] for m in LINK_RE.finditer(text) if m["label"] == "Unreleased"), None)
+    if unreleased is None:
+        raise ReleaseError("CHANGELOG.md has no '[Unreleased]: <url>' reference link")
+    return unreleased.split("/compare/")[0].rstrip("/")
+
+
 def update_links(text: str, version: str, previous_tag: str | None) -> str:
     """Refresh the reference links at the bottom (``[Unreleased]: .../compare/...``)."""
     links = {m["label"]: m["url"] for m in LINK_RE.finditer(text)}
-    unreleased = links.get("Unreleased")
-    if unreleased is None:
-        raise ReleaseError("CHANGELOG.md has no '[Unreleased]: <url>' reference link")
-    repo_url = unreleased.split("/compare/")[0].rstrip("/")
+    repo_url = repository_url(text)
     new_links = {"Unreleased": f"{repo_url}/compare/v{version}...HEAD"}
     new_links[version] = (
         f"{repo_url}/compare/{previous_tag}...v{version}" if previous_tag else f"{repo_url}/releases/tag/v{version}"

@@ -68,7 +68,10 @@ Keep commits small and reviewable; one logical change each.
 
 1. Branch from `main`, keep CI green, request review from the CODEOWNERS.
 2. Keep the PR title Conventional (it becomes the squash-commit subject).
-3. Add user-facing notes under `## [Unreleased]` in `CHANGELOG.md` if the commit messages are not enough.
+3. User-facing notes: the release script generates changelog entries from Conventional Commit subjects
+   (`feat`, `fix`, `perf`, `refactor`, `revert`, breaking changes; a trailing `(#N)` becomes a PR link). If you want
+   different wording, add a bullet under `## [Unreleased]` in the **same commit**: a commit that edits
+   `CHANGELOG.md` is treated as already documented and gets no generated entry, so nothing is listed twice.
 4. **Releases are automated** (maintainers only): run *Actions → Release* with `mode=prepare`
    (optionally a pre-release series `alpha|beta|rc`). The workflow computes the next
    [SemVer](https://semver.org/spec/v2.0.0.html) number from the commits since the last stable tag,

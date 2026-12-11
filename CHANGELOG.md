@@ -10,6 +10,12 @@ they drift). While the version is `0.y.z` the public API is not stable.
 
 ## [Unreleased]
 
+### Fixed
+
+- Release tooling: pull-request references in generated changelog entries are now clickable links, and a commit
+  that already edited `CHANGELOG.md` no longer gets a second, auto-generated entry (the `[0.1.0-alpha.1]` section
+  of this file had such duplicates, now removed).
+
 ## [0.1.0-alpha.1] - 2026-12-09
 
 ### Added
@@ -34,9 +40,6 @@ they drift). While the version is `0.y.z` the public API is not stable.
 - `tools/run_qemu_tests.sh` and a CI step that run the AArch64 tests under qemu-user (`qemu-user`
   added to the dev shell). ADR-0003.
 - `tools/analyze_lib.py symbols --mangled`: print raw Itanium names (what `resolve_symbol` needs).
-- **BREAKING** **loader:** expose resolve and hook services to clients (C ABI 2) (#4)
-- **hook:** AArch64 inline-hook backend (#3)
-- **tools:** static analysis tool and ADR-0002 for the dialog.tlk hook target (#2)
 
 ### Changed
 
