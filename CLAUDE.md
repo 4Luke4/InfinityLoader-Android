@@ -28,7 +28,7 @@ This file is the **index**: read it first, then the nested `CLAUDE.md` of the di
 | `docs/` | decisions and architecture | [docs/CLAUDE.md](docs/CLAUDE.md) |
 | `.github/` | workflows, Dependabot | [.github/CLAUDE.md](.github/CLAUDE.md) |
 
-Other key files: `README.md`, `ROADMAP.md`, `CHANGELOG.md` (Keep a Changelog), `VERSION`,
+Other key files: `README.md`, `SECURITY.md`, `ROADMAP.md`, `CHANGELOG.md` (Keep a Changelog), `VERSION`,
 `flake.nix`, `hk.pkl`, `CMakeLists.txt`.
 
 ## Quick commands

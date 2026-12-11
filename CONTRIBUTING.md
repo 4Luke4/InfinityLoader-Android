@@ -98,3 +98,5 @@ hk and its schema are pinned together: when a flake bump changes hk, update both
 
 Open an issue with: game + version, device + Android version + ABI, `adb logcat -s InfinityLoader`
 output. Do not attach game files.
+
+**Security problems are different:** never report them in a public issue. Follow [SECURITY.md](SECURITY.md).

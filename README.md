@@ -68,6 +68,8 @@ nix develop -c hk check --all            # every lint hook, same as CI
 | `docs/` | architecture and decision records |
 | `.github/` | workflows, Dependabot, CODEOWNERS |
 
+Found a vulnerability? Report it privately as described in [SECURITY.md](SECURITY.md).
+
 AI-assisted contributors: start at [CLAUDE.md](CLAUDE.md).
 
 ## Legal
