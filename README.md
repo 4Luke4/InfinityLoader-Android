@@ -12,6 +12,15 @@
 [![SemVer](https://img.shields.io/badge/semver-2.0.0-3F4551)](https://semver.org/spec/v2.0.0.html)
 [![Built with Nix](https://img.shields.io/badge/built%20with-Nix-5277C3?logo=nixos&logoColor=white)](https://nixos.org)
 
+> [!IMPORTANT]
+> **This repository is NOT intended to be used for installing EEex.** InfinityLoader-Android is only the
+> engine layer of [EEex-Android](https://github.com/4Luke4/EEex-Android). Download the files you need from
+> the **EEex-Android** releases and follow its
+> [patching guide](https://github.com/4Luke4/EEex-Android/blob/main/docs/PATCHING.md): the matching loader
+> library is bundled with every EEex-Android release after `v0.1.0-alpha.1`, so you never need to pick a
+> release here. (Until that EEex-Android release exists, its guide explains which loader release to take.)
+> Releases of this repository exist for the EEex-Android build and for people working on the loader itself.
+
 > **Status: early scaffold.** The loader's plumbing (symbol/pattern resolution, module registry, build,
 > CI, release automation) exists and is tested on a host machine. The AArch64 hook backend and the client
 > service table exist and run under qemu-user; **nothing has been run on a device yet.** See [ROADMAP.md](ROADMAP.md) for the honest picture.

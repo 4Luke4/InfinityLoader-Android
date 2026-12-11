@@ -10,6 +10,11 @@ they drift). While the version is `0.y.z` the public API is not stable.
 
 ## [Unreleased]
 
+### Changed
+
+- README and every release page now state that this repository is not meant for installing EEex: the loader is
+  bundled with the EEex-Android releases.
+
 ### Fixed
 
 - Release tooling: pull-request references in generated changelog entries are now clickable links, and a commit
