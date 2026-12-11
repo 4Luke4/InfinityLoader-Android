@@ -75,4 +75,4 @@ devices or accounts, no public disclosure before a fix) will not be met with leg
 Never commit secrets, signing keys or game files (the `detect-private-key` hook and `check_no_binaries.sh`
 enforce part of this). Workflows run with least-privilege tokens; keep it that way
 ([.github/CLAUDE.md](.github/CLAUDE.md)). Dependabot keeps GitHub Actions and the Nix flake current, and
-CodeQL scans every pull request.
+CodeQL scans pull requests that change code (documentation-only changes are skipped) and runs weekly.
