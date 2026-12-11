@@ -12,7 +12,7 @@ name: CodeQL
 #     as CI (via the Nix dev shell), while CodeQL traces the compiler calls.
 #
 # Cost control (Actions minutes are limited):
-#   * documentation-only pull requests do not start it (`paths-ignore`);
+#   * documentation-only pushes to `main` do not start it (`paths-ignore`); pull requests always do (see below);
 #   * superseded runs are cancelled, every job has a timeout;
 #   * the Nix store comes from the cache that CI saves on `main`; this workflow never saves one;
 #   * only ONE ABI is built: the analysis is source-level, ABIs differ only by `#ifdef`s.
@@ -23,8 +23,11 @@ on:
   push:
     branches: [main]
     paths-ignore: ["**.md", "docs/**", ".github/ISSUE_TEMPLATE/**"]
+  # No `paths-ignore` here on purpose: the repository ruleset requires the check "Analyze (c-cpp)", and a
+  # workflow skipped by a path filter never reports it, which leaves documentation-only pull requests
+  # BLOCKED forever. (A skipped *job* would pass, but a skipped matrix job loses its name.) The cost is one
+  # ~3 minute run on documentation PRs; the repository is public, so standard runner minutes are free.
   pull_request:
-    paths-ignore: ["**.md", "docs/**", ".github/ISSUE_TEMPLATE/**"]
   schedule:
     # Weekly, so new CodeQL queries also cover code that has not changed. Off-peak, Wednesday.
     - cron: "17 4 * * 3"
