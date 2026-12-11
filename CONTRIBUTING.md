@@ -70,8 +70,10 @@ Keep commits small and reviewable; one logical change each.
 2. Keep the PR title Conventional (it becomes the squash-commit subject).
 3. User-facing notes: the release script generates changelog entries from Conventional Commit subjects
    (`feat`, `fix`, `perf`, `refactor`, `revert`, breaking changes; a trailing `(#N)` becomes a PR link). If you want
-   different wording, add a bullet under `## [Unreleased]` in the **same commit**: a commit that edits
-   `CHANGELOG.md` is treated as already documented and gets no generated entry, so nothing is listed twice.
+   different wording, add a bullet under `## [Unreleased]` in the **same pull request**. Pull requests are
+   squash-merged, so the PR becomes one commit, and a commit that edits `CHANGELOG.md` is treated as already
+   documented: it gets **no** generated entry. Hand-written bullets must therefore cover everything user-facing in
+   that PR, otherwise it is missing from the release notes.
 4. **Releases are automated** (maintainers only): run *Actions → Release* with `mode=prepare`
    (optionally a pre-release series `alpha|beta|rc`). The workflow computes the next
    [SemVer](https://semver.org/spec/v2.0.0.html) number from the commits since the last stable tag,
@@ -96,7 +98,7 @@ hk and its schema are pinned together: when a flake bump changes hk, update both
 
 ## 8. Reporting problems
 
-Open an issue with: game + version, device + Android version + ABI, `adb logcat -s InfinityLoader`
+Use the issue forms (*Issues → New issue*), which ask for: game + version, device + Android version + ABI, `adb logcat -s InfinityLoader`
 output. Do not attach game files.
 
 **Security problems are different:** never report them in a public issue. Follow [SECURITY.md](SECURITY.md).

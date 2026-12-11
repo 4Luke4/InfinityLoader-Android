@@ -142,7 +142,7 @@ class ChangelogTests(unittest.TestCase):
         self.assertNotIn(" (#7)", out)
 
     def test_commit_with_a_hand_written_entry_is_not_duplicated(self):
-        # The author edited CHANGELOG.md in the same commit: only the manual bullet may appear.
+        # The author edited CHANGELOG.md in the same (squashed) commit: only the manual bullet may appear.
         done = Commit("b" * 40, "feat", None, "Manual entry again (#3)", False, curated=True)
         out = release.update_changelog(CHANGELOG, "0.2.0", "2026-01-02", [done, commit("fix", "other")], "v0.1.0")
         self.assertEqual(out.count("Manual entry"), 1)

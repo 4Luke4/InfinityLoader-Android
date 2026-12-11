@@ -26,5 +26,5 @@
 - [ ] No game files, keys or secrets committed (APK/AAB/OBB, keystores)
 - [ ] C ABI change? `include/infinityloader/loader.h` version bumped and ADR updated
 - [ ] Docs updated (`docs/`, ADRs with *Verified*/*Pending* sections) and unverified claims labelled
-- [ ] Changelog: entries are generated from commit subjects; if I edited `CHANGELOG.md` by hand, I did it in the same commit as the change
+- [ ] Changelog: entries are generated from commit subjects; if I edited `CHANGELOG.md` by hand in this PR (squash-merged = one commit), my bullets cover everything user-facing, because the generated entry is then skipped
 - [ ] New or changed source files carry educational comments (what and why)

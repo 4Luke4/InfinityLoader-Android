@@ -144,7 +144,9 @@ class Commit:
     description: str
     breaking: bool
     # True when this very commit also edited CHANGELOG.md: its author already wrote
-    # the user-facing entry by hand, so generating a second one would duplicate it.
+    # the user-facing entry by hand, so generating a second one would duplicate it. With
+    # squash merges one commit is one whole pull request, so the hand-written bullets must
+    # cover that entire PR (documented in CONTRIBUTING.md).
     curated: bool = False
 
     @classmethod

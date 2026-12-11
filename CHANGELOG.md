@@ -10,8 +10,15 @@ they drift). While the version is `0.y.z` the public API is not stable.
 
 ## [Unreleased]
 
+### Added
+
+- `SECURITY.md` (private vulnerability reporting policy), CodeQL code scanning (`actions`, `python`, `c-cpp`) and issue
+  forms plus a pull request template.
+
 ### Changed
 
+- `tools/analyze_lib.py` reads the game APKs from `--apk-dir`, else `$GAME_APK_DIR`, else the sibling `../apk` folder
+  (the APK folder lives outside both repositories).
 - README and every release page now state that this repository is not meant for installing EEex: the loader is
   bundled with the EEex-Android releases.
 
