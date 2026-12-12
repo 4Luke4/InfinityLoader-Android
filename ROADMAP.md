@@ -22,6 +22,11 @@ against the game libraries before dependent work starts (this project does not g
    `CTlkTable::AddTlkFile` is exported on all four ABIs (ADR-0002); the four 2.7.3.2 games share one
    byte-identical library per ABI.
 
+4a. 🚧 External mouse and keyboard ([ADR-0006](docs/adr/0006-external-mouse-keyboard.md)): static analysis shows
+   SDL mouse/keyboard events are forwarded and consumed on both 2.7.3.2 and PST 3.2.2.0, so the reported
+   symptoms (cursor, hover, right-click/wheel, shortcuts/edge scroll) have no proven root cause yet. ❓ Needs the
+   device checklist of the ADR before any hook is written.
+
 ## Milestone 2 - hooks
 
 4. 🚧 AArch64 inline-hook backend ([ADR-0003](docs/adr/0003-aarch64-hook-backend.md)): relocator, W^X-safe
