@@ -24,8 +24,7 @@ against the game libraries before dependent work starts (this project does not g
 
 - 🚧 External mouse and keyboard ([ADR-0006](docs/adr/0006-external-mouse-keyboard.md)): on one device (OnePlus Pad 3,
    Android 16, IWD 2.7.3.2 and PST 3.2.2.0) Android delivers correct mouse events, but `CChitin::IsTouchUI()` is
-   hard-wired to 1 in both builds and gates world hover/edge-scroll. ❓ Next: device experiment with a replacement
-   `IsTouchUI()` (effect on UI loading unknown) before any hook ships.
+   hard-wired to 1 in both builds and gates world hover/edge-scroll. ✅ The `IsTouchUI()` replacement (EEex-Android ADR-0003) enables edge scroll and hover on IWD 2.7.3.2. ❓ Android arrow and right-button drag still need a fix; PST and other games untested.
 
 ## Milestone 2 - hooks
 
