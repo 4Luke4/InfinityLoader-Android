@@ -43,8 +43,9 @@ struct Range {
 /// 112 MiB leaves room for the page itself, for rounding and for the instruction's own offset.
 inline constexpr std::uintptr_t kMaxDistance = 0x7000000;
 
-/// The lowest address ever proposed. The kernel refuses to map below `vm.mmap_min_addr` (64 KiB
-/// by default on Android); proposing such addresses would only burn a retry.
+/// The lowest address ever proposed: a conservative floor (64 KiB) that is meant to stay above the
+/// kernel's `vm.mmap_min_addr`, below which mmap is refused; proposing such addresses would only
+/// burn a retry. (The value on a given device was not read; a higher setting merely costs a retry.)
 inline constexpr std::uintptr_t kFloor = 0x10000;
 
 /// How many candidate pages the caller may report as refused (see exclude()).

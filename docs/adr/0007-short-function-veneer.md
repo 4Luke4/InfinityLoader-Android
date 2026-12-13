@@ -26,8 +26,7 @@ same code. The decision here is to move that mechanism into the loader.
 | 2 | Without a veneer, a 4-byte hook on those functions installed on one launch and was refused on the next, depending on where `libEEex.so` was mapped. With a veneer page placed near the target, three consecutive launches installed all hooks. | EEex-Android ADR-0004 fact 1 (logcat `EEex`, `InfinityLoader`; one device, Android 16) |
 | 3 | `b` encodes a signed 26-bit word offset: -128 MiB ... +128 MiB - 4. | `arm64_insn.h` (`kBranchRangeMin/Max`), tested in `tests/test_arm64_insn.cpp` |
 | 4 | The kernel flag `MAP_FIXED_NOREPLACE` (Linux 4.17) refuses to map over an occupied address instead of replacing it; older kernels ignore the flag and treat the address as a hint. | `mmap(2)`; handled by comparing the returned address |
-| 5 | Under qemu-user the loader maps the veneer exactly where the placement search chose (e.g. veneer `0x1ff000` for a target at `0x2b0000`), `/proc/self/maps` is readable, and `MAP_FIXED_NOREPLACE` is honoured. | `qemu-aarch64 build/qemu-aarch64/tests/test_hook_aarch64` log lines `veneer at ...` |
-| 6 | The repository's own mutation checks fail as intended: with the unmapping of an abandoned veneer disabled, `test_refused_hooks_leak_no_veneer_page` fails; with the 64 KiB floor removed, `test_veneer_placement` fails. | local run, 2026-12-13 |
+| 5 | Under qemu-user, `mmap(..., MAP_FIXED_NOREPLACE)` on an already mapped address fails with `EEXIST` (it does not return another address), and the loader's veneer page lands at the address the placement chose (e.g. `0x1ff000` for a target at `0x2b0000`). | `test_map_fixed_noreplace_refuses_occupied_addresses` and the `veneer at ...` log lines of `qemu-aarch64 build/qemu-aarch64/tests/test_hook_aarch64` |
 
 ## Decision
 
@@ -66,6 +65,8 @@ same code. The decision here is to move that mechanism into the loader.
 
 ## Pending
 
+- **The refuse -> exclude -> retry loop of the backend is not executed by any test**; only the Placer's exclusion arithmetic is (`test_veneer_placement`). A large reservation that `/proc/self/maps` does not show could also use up all three attempts; the hook is then refused cleanly (`SystemError`).
+- The 64 KiB placement floor is a conservative guess above `vm.mmap_min_addr`; the device's actual value was not read.
 - **Device run.** Whether SELinux allows the veneer page on real devices is expected (it is an anonymous mapping
   made read+write, then read+execute, like the trampolines proven in ADR-0005), but not verified here. It needs a
   client built against a loader with this change (EEex-Android with its own veneer removed) on a device; not done.

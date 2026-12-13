@@ -27,6 +27,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -458,6 +459,24 @@ void test_short_functions_get_a_veneer() {
     }
 }
 
+// The veneer code relies on MAP_FIXED_NOREPLACE refusing an occupied address. Prove the kernel (or
+// qemu-user) really does, instead of inferring it from a page landing where it was asked to.
+void test_map_fixed_noreplace_refuses_occupied_addresses() {
+    const std::size_t ps = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
+    void* first = mmap(nullptr, ps, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    CHECK(first != MAP_FAILED);
+    if (first == MAP_FAILED) return;
+    void* second = mmap(first, ps, PROT_READ | PROT_WRITE,
+                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    CHECK(second == MAP_FAILED);  // a kernel that ignored the flag would return another address
+    if (second == MAP_FAILED) {
+        CHECK(errno == EEXIST);
+    } else {
+        munmap(second, ps);
+    }
+    munmap(first, ps);
+}
+
 // A veneer that was created but whose hook is then refused must be unmapped again.
 void test_refused_hooks_leak_no_veneer_page() {
     auto* tiny = reinterpret_cast<void*>(&il_t_tiny);
@@ -518,6 +537,7 @@ int main() {
     test_near_hook_with_pc_relative_prologue();
     test_far_hook_relocates_adr_ldr_and_cbz();
     test_refusals();
+    test_map_fixed_noreplace_refuses_occupied_addresses();
     test_short_functions_get_a_veneer();
     test_refused_hooks_leak_no_veneer_page();
     test_install_through_c_abi();
