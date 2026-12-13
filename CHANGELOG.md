@@ -10,6 +10,8 @@ they drift). While the version is `0.y.z` the public API is not stable.
 
 ## [Unreleased]
 
+## [0.1.0-alpha.3] - 2026-12-13
+
 ### Changed
 
 - Releases no longer attach `libInfinityLoader-<abi>.so` or `SHA256SUMS`: EEex-Android builds the loader from the
@@ -67,6 +69,7 @@ they drift). While the version is `0.y.z` the public API is not stable.
   `resolve_symbol` and `install_hook`, so clients can use the hook engine without importing more symbols
   (ADR-0004).
 
-[Unreleased]: https://github.com/4Luke4/InfinityLoader-Android/compare/v0.1.0-alpha.2...HEAD
+[Unreleased]: https://github.com/4Luke4/InfinityLoader-Android/compare/v0.1.0-alpha.3...HEAD
+[0.1.0-alpha.3]: https://github.com/4Luke4/InfinityLoader-Android/compare/v0.1.0-alpha.2...v0.1.0-alpha.3
 [0.1.0-alpha.2]: https://github.com/4Luke4/InfinityLoader-Android/compare/v0.1.0-alpha.1...v0.1.0-alpha.2
 [0.1.0-alpha.1]: https://github.com/4Luke4/InfinityLoader-Android/releases/tag/v0.1.0-alpha.1
