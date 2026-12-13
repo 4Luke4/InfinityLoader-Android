@@ -33,6 +33,8 @@ Other key files: `README.md`, `SECURITY.md`, `ROADMAP.md`, `CHANGELOG.md` (Keep 
 
 ## Quick commands
 
+(If `nix` says the `nix-command` feature is disabled, add `--extra-experimental-features 'nix-command flakes'` after `nix`; see CONTRIBUTING.)
+
 ```sh
 nix develop -c hk check --all                 # lint (same as CI)
 nix develop -c tools/build_android.sh         # 4-ABI NDK build + verification

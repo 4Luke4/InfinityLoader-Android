@@ -22,6 +22,10 @@ against the game libraries before dependent work starts (this project does not g
    `CTlkTable::AddTlkFile` is exported on all four ABIs (ADR-0002); the four 2.7.3.2 games share one
    byte-identical library per ABI.
 
+- 🚧 External mouse and keyboard ([ADR-0006](docs/adr/0006-external-mouse-keyboard.md)): on one device (OnePlus Pad 3,
+   Android 16, IWD 2.7.3.2 and PST 3.2.2.0) Android delivers correct mouse events, but `CChitin::IsTouchUI()` is
+   hard-wired to 1 in both builds and gates world hover/edge-scroll. ✅ The `IsTouchUI()` replacement (EEex-Android ADR-0003) enables edge scroll and hover on IWD 2.7.3.2. ✅ The Android arrow, the right-button drag and the left selection box were fixed in EEex-Android (ADR-0004; needs a Java edit in the patcher). ❓ PST confirmed on the same tablet; BG/BG2/SoD untested. ⬜ Loader-side support for hooks on functions shorter than 16 bytes (veneer near the target).
+
 ## Milestone 2 - hooks
 
 4. 🚧 AArch64 inline-hook backend ([ADR-0003](docs/adr/0003-aarch64-hook-backend.md)): relocator, W^X-safe
