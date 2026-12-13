@@ -27,6 +27,10 @@ git clone git@github.com:4Luke4/InfinityLoader-Android.git && cd InfinityLoader-
 nix develop            # needs Nix with flakes; installs git hooks (hk) and the commit template
 ```
 
+> **Nix needs two experimental features.** If a command fails with *experimental Nix feature 'nix-command' is disabled*, either enable them once
+> (`mkdir -p ~/.config/nix && echo 'experimental-features = nix-command flakes' >> ~/.config/nix/nix.conf`) or add
+> `--extra-experimental-features 'nix-command flakes'` after `nix`.
+
 Tools are never installed globally: if you need a new one, add it to `flake.nix` in its own PR.
 
 ## 3. Everyday commands
