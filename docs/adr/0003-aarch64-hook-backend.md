@@ -45,7 +45,8 @@ backend works, what it proves before it patches, and what remains unverified.
 3. **Safety scan before patching** (needs `HookRequest::target_size`, i.e. the symbol's `st_size`): the
    hook is refused if any direct branch in the function lands strictly inside the overwritten bytes
    (a branch to the first byte is fine: it re-enters through the hook), if any `adr`/`ldr` literal reads
-   them, if the function starts with `bti`, or if it is smaller than the patch. *Limits:* indirect
+   them, if the function starts with `bti`, or if it is smaller than the patch (a 4..15-byte target with an out-of-reach
+   replacement is no longer refused for that reason: it gets a veneer, [ADR-0007](0007-short-function-veneer.md)). *Limits:* indirect
    branches and jump tables cannot be followed, and literal data embedded in a function can look like a
    branch, which can only cause a refusal, never a missed one for direct branches.
 4. **W^X.** Each trampoline lives in its own anonymous page: written while read+write, then switched to

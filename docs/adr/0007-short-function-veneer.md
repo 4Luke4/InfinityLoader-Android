@@ -1,0 +1,75 @@
+# ADR-0007: The loader places a veneer so that functions shorter than 16 bytes can always be hooked
+
+- **Status:** Accepted (design); host- and qemu-user-tested. **Not yet run on a device** (see *Pending*).
+- **Date:** 2026-12-13
+- **Deciders:** project maintainer
+- **Relates to:** ADR-0003 (AArch64 backend), ADR-0004 (client API), ADR-0005 (keep PROT_EXEC),
+  [EEex-Android ADR-0004](https://github.com/4Luke4/EEex-Android/blob/main/docs/adr/0004-desktop-input.md) facts 1 and 6
+  (where the workaround was found), [ADR-0006](0006-external-mouse-keyboard.md) fact 20.
+
+## Context
+
+The AArch64 backend diverts a hooked function with a 4-byte `b <replacement>` (reach +-128 MiB) or, when the
+replacement is further away, a 16-byte `ldr x16,#8; br x16; .quad <replacement>` (ADR-0003 §1). A target
+shorter than 16 bytes has no room for the second form. Some functions EEex-Android must hook are that short, and
+whether the client library lands within 128 MiB of the game library is decided by Android's address-space
+randomisation: on the maintainer's tablet the same hook was installed on one launch and refused on the next
+("target size 8 is unknown or smaller than the 16-byte patch"). The game then ran untouched, so the failure was
+safe but unreliable. EEex-Android worked around it with its own veneer page; every future client would need the
+same code. The decision here is to move that mechanism into the loader.
+
+## Verified facts
+
+| # | Fact | Evidence |
+| --- | --- | --- |
+| 1 | Two functions that clients hook are shorter than 16 bytes: `CChitin::IsTouchUI()` is 8 bytes (`mov w0,#1; ret`) and the JNI entry `onNativeMouse` is 12 bytes (2.7.3.2 builds, arm64-v8a; the sizes were not re-measured for PST 3.2.2.0). | [ADR-0006](0006-external-mouse-keyboard.md) fact 14; EEex-Android ADR-0004 fact 1 |
+| 2 | Without a veneer, a 4-byte hook on those functions installed on one launch and was refused on the next, depending on where `libEEex.so` was mapped. With a veneer page placed near the target, three consecutive launches installed all hooks. | EEex-Android ADR-0004 fact 1 (logcat `EEex`, `InfinityLoader`; one device, Android 16) |
+| 3 | `b` encodes a signed 26-bit word offset: -128 MiB ... +128 MiB - 4. | `arm64_insn.h` (`kBranchRangeMin/Max`), tested in `tests/test_arm64_insn.cpp` |
+| 4 | The kernel flag `MAP_FIXED_NOREPLACE` (Linux 4.17) refuses to map over an occupied address instead of replacing it; older kernels ignore the flag and treat the address as a hint. | `mmap(2)`; handled by comparing the returned address |
+| 5 | Under qemu-user the loader maps the veneer exactly where the placement search chose (e.g. veneer `0x1ff000` for a target at `0x2b0000`), `/proc/self/maps` is readable, and `MAP_FIXED_NOREPLACE` is honoured. | `qemu-aarch64 build/qemu-aarch64/tests/test_hook_aarch64` log lines `veneer at ...` |
+| 6 | The repository's own mutation checks fail as intended: with the unmapping of an abandoned veneer disabled, `test_refused_hooks_leak_no_veneer_page` fails; with the 64 KiB floor removed, `test_veneer_placement` fails. | local run, 2026-12-13 |
+
+## Decision
+
+1. **Where.** In `hook_backend_aarch64.cpp`, step (2b): if the entry patch would be the 16-byte form **and**
+   the target is 4..15 bytes long, the patch becomes a single `b` to a *veneer* that the loader creates. A target
+   of 16 bytes or more, or a replacement already in reach, behaves exactly as before; a replacement in reach is
+   branched to directly (no extra hop). There is **no C ABI change** (`IL_ABI_VERSION` stays 2).
+2. **The veneer** is the 16-byte absolute jump `ldr x16,#8; br x16; .quad replacement` in its own anonymous page,
+   written while read+write and then switched to read+execute for good (W^X, as for trampolines). It is entered
+   only through the 4-byte `b`, where x16 is dead (same contract as the long patch). A `br x16` may land on a
+   `bti c`.
+3. **Order.** Every validation (size, BTI, branches into the patch, x16/x17 in the stolen word) runs against the
+   4-byte patch *before* a page is mapped. The veneer is owned by a scope guard until the patch is live, so every
+   later failure (relocation, overlap, full table, `patch_code`) unmaps it. A *published* veneer is, like a
+   trampoline, never unmapped, not even by `remove_hook`: another thread may still be inside it, and it holds only
+   a jump to the replacement.
+4. **Placement** (`veneer_placement.h`) is a pure, streaming search over the sorted mappings of `/proc/self/maps`
+   (`proc_maps.h`): the free page nearest the target within 112 MiB, never below 64 KiB (`mmap_min_addr`),
+   overflow-safe at both ends of the address space. If the kernel refuses the chosen address, it is *excluded* and
+   the search is rerun (at most 3 attempts), so a retry can never pick the same page twice. Streaming means no
+   fixed buffer that could silently truncate a large map.
+5. **`query_protection` is not refactored.** It is the device-verified path of ADR-0005; the new reader is a
+   separate unit used only by placement.
+6. **Failure is still safe and explicit:** no free page in reach -> `Unsupported`; `mmap`/`mprotect` refused ->
+   `SystemError`. The hook is not installed and the game runs untouched, as before.
+
+## Consequences
+
+- Clients no longer need their own veneer code. EEex-Android can delete `src/near_island*` and its tests once it
+  pins a loader release that contains this change (a follow-up there; this ADR does not change that repository).
+- Cost: one extra direct branch and one extra indirect branch per call of a hooked short function; nothing for
+  other hooks; one extra page (4 or 16 KiB) per such hook, at installation time only.
+- Hooks installed while a thread is executing the target remain non-atomic (hook.h); unchanged.
+- Out of scope here: the "loader service to patch code in place" that EEex-Android ADR-0004 also lists, and veneers
+  for the other CPU backends (they are not implemented).
+
+## Pending
+
+- **Device run.** Whether SELinux allows the veneer page on real devices is expected (it is an anonymous mapping
+  made read+write, then read+execute, like the trampolines proven in ADR-0005), but not verified here. It needs a
+  client built against a loader with this change (EEex-Android with its own veneer removed) on a device; not done.
+- The `MAP_FIXED_NOREPLACE` fallback for kernels older than 4.17 (address compared after `mmap`) is unit-tested only
+  indirectly; no such device was available.
+- That `br x16` may land on a `bti c` is the Arm architecture's rule for BTI; it is not exercised here because the engine libraries carry no BTI marking (ADR-0001).
+- Only arm64 has a hook backend; ARMv7/x86 backends will need their own reach analysis.
