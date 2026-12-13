@@ -9,6 +9,12 @@
 //   2. PLAN THE PATCH. If the replacement is within +-128 MiB of the target a single
 //      `b replacement` (4 bytes) suffices; otherwise `ldr x16,#8; br x16; .quad replacement`
 //      (16 bytes). Only x16 (IP0) is touched - dead at a function's entry by AAPCS64.
+//      A function shorter than the 16-byte form (an 8-byte `CChitin::IsTouchUI`, say) can only take
+//      the 4-byte one; if the replacement is then out of reach the loader inserts a VENEER: a
+//      16-byte absolute jump in a page it maps within reach of the target, and the `b` goes to the
+//      veneer (veneer_placement.h, docs/adr/0007-short-function-veneer.md). Step (3) and the x16
+//      check then run against the 4-byte patch, and the veneer page is only created once they have
+//      passed.
 //   3. PROVE IT IS SAFE TO OVERWRITE. Scan the whole function body: no direct branch may land
 //      *inside* the bytes we are about to overwrite (except at their very first byte), and no
 //      ADR/LDR-literal may refer to them. The classic way inline hooks crash is a loop whose
@@ -62,6 +68,8 @@
 #include "infinityloader/arm64_insn.h"
 #include "infinityloader/log.h"
 #include "infinityloader/page_protection.h"
+#include "infinityloader/proc_maps.h"
+#include "infinityloader/veneer_placement.h"
 
 namespace il::backend {
 
@@ -85,6 +93,7 @@ struct Entry {
     std::uint8_t saved[kMaxPatchBytes] = {};  // original bytes of the target
     std::uint8_t patch[kMaxPatchBytes] = {};  // what we wrote, to detect foreign modification
     void* trampoline = nullptr;               // intentionally never unmapped (see remove())
+    void* veneer = nullptr;                   // null unless the entry patch jumps via a veneer page
 };
 
 Entry g_hooks[kMaxHooks];
@@ -245,6 +254,113 @@ Status patch_code(std::uintptr_t address, const std::uint8_t* bytes, std::size_t
     return result;
 }
 
+/// A mapped page that is unmapped again when it goes out of scope, unless release()d. The veneer
+/// is created in the middle of install(), which has many early returns; this guarantees that none
+/// of them leaks an executable page that nothing points to.
+class OwnedPage {
+public:
+    OwnedPage() = default;
+    OwnedPage(const OwnedPage&) = delete;
+    OwnedPage& operator=(const OwnedPage&) = delete;
+    ~OwnedPage() {
+        if (address_ != nullptr) munmap(address_, size_);
+    }
+    void reset(void* address, std::size_t size) noexcept {
+        address_ = address;
+        size_ = size;
+    }
+    void* get() const noexcept { return address_; }
+    /// Give up ownership: the page stays mapped (it is now referenced by patched game code).
+    void* release() noexcept {
+        void* address = address_;
+        address_ = nullptr;
+        return address;
+    }
+
+private:
+    void* address_ = nullptr;
+    std::size_t size_ = 0;
+};
+
+/// How many different pages to try before giving up (see create_veneer).
+constexpr int kVeneerAttempts = 3;
+
+/// Feeds every mapping of /proc/self/maps to a Placer.
+bool feed_placer(void* context, const Mapping& mapping) noexcept {
+    static_cast<veneer::Placer*>(context)->feed({mapping.start, mapping.end});
+    return true;
+}
+
+/// Map a page within reach of `target` that holds a veneer jumping to `replacement`.
+///
+/// THE VENEER is the 16-byte absolute jump (`ldr x16,#8; br x16; .quad replacement`). It is only
+/// ever *entered* at its first word by the 4-byte `b` we patch into the target; x16 is dead there
+/// (the same contract as the long entry patch). A `br x16` may land on a `bti c`, so the
+/// replacement may start with one (the engine libraries have none, ADR-0001).
+///
+/// WHERE: the Placer picks the free page nearest the target from the maps. The kernel can still
+/// refuse it (another thread mapped it since we read the file, or the address is outside the
+/// user address space, which the maps do not show). Every refusal is fed back to the Placer as an
+/// excluded page so that the next attempt picks a *different* one. MAP_FIXED_NOREPLACE makes the
+/// kernel refuse an occupied address instead of silently replacing the mapping; kernels older than
+/// 4.17 ignore the flag and treat the address as a hint, hence the explicit comparison.
+///
+/// W^X: written while read+write, then switched to read+execute for good.
+///
+/// Returns Unsupported if no free page is within reach, SystemError if the OS refuses.
+Status create_veneer(std::uintptr_t target, std::uintptr_t replacement, const char* name,
+                     void** out) noexcept {
+    const std::size_t ps = page_size();
+    std::uintptr_t refused[kVeneerAttempts] = {};
+    int errno_seen = 0;
+    for (int attempt = 0; attempt < kVeneerAttempts; ++attempt) {
+        veneer::Placer placer(target, ps);
+        for (int i = 0; i < attempt; ++i) placer.exclude(refused[i]);
+        const Status read = read_self_mappings(feed_placer, &placer);
+        if (read != Status::Ok) return read;
+        std::uintptr_t where = 0;
+        if (!placer.finish(&where)) {
+            IL_LOGE("hook '%s': no free page within %zu MiB of %p for a veneer", name,
+                    static_cast<std::size_t>(veneer::kMaxDistance >> 20),
+                    reinterpret_cast<void*>(target));
+            return Status::Unsupported;
+        }
+        void* page = mmap(reinterpret_cast<void*>(where), ps, PROT_READ | PROT_WRITE,
+                          MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+        if (page == MAP_FAILED) {
+            errno_seen = errno;
+            IL_LOGW("hook '%s': mmap of the veneer page at %p failed: errno=%d (%s)", name,
+                    reinterpret_cast<void*>(where), errno_seen, std::strerror(errno_seen));
+            refused[attempt] = where;
+            continue;
+        }
+        if (page != reinterpret_cast<void*>(where)) {  // old kernel: the address was only a hint
+            IL_LOGW("hook '%s': the kernel put the veneer page at %p, not %p; not used", name, page,
+                    reinterpret_cast<void*>(where));
+            munmap(page, ps);
+            refused[attempt] = where;
+            errno_seen = EEXIST;
+            continue;
+        }
+        OwnedPage owned;
+        owned.reset(page, ps);
+        std::uint32_t words[a64::kAbsoluteJumpWords];
+        a64::encode_absolute_jump(replacement, words);
+        std::memcpy(page, words, sizeof words);
+        if (mprotect(page, ps, PROT_READ | PROT_EXEC) != 0) {
+            IL_LOGE("hook '%s': mprotect(RX) of the veneer failed: errno=%d (%s)", name, errno,
+                    std::strerror(errno));
+            return Status::SystemError;  // `owned` unmaps the page
+        }
+        __builtin___clear_cache(static_cast<char*>(page), static_cast<char*>(page) + sizeof words);
+        *out = owned.release();
+        return Status::Ok;
+    }
+    IL_LOGE("hook '%s': could not map a veneer page near %p after %d attempts (last errno=%d)",
+            name, reinterpret_cast<void*>(target), kVeneerAttempts, errno_seen);
+    return Status::SystemError;
+}
+
 /// Why a candidate function cannot be hooked safely; evaluated over the whole body.
 Status check_function_body(std::uintptr_t target, std::size_t size, std::size_t patch_bytes,
                            const char* name) noexcept {
@@ -287,6 +403,15 @@ Status install(const HookRequest& request, HookHandle* handle) noexcept {
     std::size_t patch_count = 0;
     Status st = a64::encode_entry_patch(target, replacement, patch_words, &patch_count);
     if (st != Status::Ok) return st;
+
+    // (2b) A target too short for the 16-byte form can only take the 4-byte `b`. If the replacement
+    // is out of its reach, the entry patch will jump to a veneer placed near the target instead
+    // (created below, after validation). From here on the patch is therefore ONE word long: the
+    // checks (1), (3) and the x16 scan must judge the bytes that will really be overwritten.
+    const bool needs_veneer = patch_count == a64::kAbsoluteJumpWords &&
+                              request.target_size >= a64::kInsnBytes &&
+                              request.target_size < kMaxPatchBytes;
+    if (needs_veneer) patch_count = 1;
     const std::size_t patch_bytes = patch_count * a64::kInsnBytes;
 
     // (1) validate.
@@ -319,6 +444,25 @@ Status install(const HookRequest& request, HookHandle* handle) noexcept {
                 request.name, i, original_words[i]);
             return Status::Unsupported;
         }
+    }
+
+    // (2c) Create the veneer now that the hook is known to be installable, and aim the patch at
+    // it. `veneer` unmaps the page on every early return below until the patch is live.
+    OwnedPage veneer;
+    if (needs_veneer) {
+        void* veneer_page = nullptr;
+        st = create_veneer(target, replacement, request.name, &veneer_page);
+        if (st != Status::Ok) return st;
+        veneer.reset(veneer_page, page_size());
+        st = a64::encode_b(target, reinterpret_cast<std::uintptr_t>(veneer_page), &patch_words[0]);
+        if (st != Status::Ok) {  // cannot happen: the Placer keeps pages within 112 MiB
+            IL_LOGE("hook '%s': the veneer at %p is not reachable by a 4-byte branch", request.name,
+                    veneer_page);
+            return Status::Unsupported;
+        }
+        IL_LOGI(
+            "hook '%s': target is only %zu bytes and the replacement is out of reach: veneer at %p",
+            request.name, request.target_size, veneer_page);
     }
 
     // (4) build the trampoline in a local buffer first.
@@ -400,11 +544,12 @@ Status install(const HookRequest& request, HookHandle* handle) noexcept {
     entry.target = target;
     entry.patch_bytes = patch_bytes;
     entry.trampoline = page;
+    entry.veneer = veneer.release();  // the patched target now points at it: keep it mapped
 
     *request.original = page;
     *handle = static_cast<HookHandle>(slot + 1);
-    IL_LOGI("hook '%s' installed at %p (%zu-byte patch, trampoline %p)", request.name,
-            request.target, patch_bytes, page);
+    IL_LOGI("hook '%s' installed at %p (%zu-byte patch, trampoline %p%s)", request.name,
+            request.target, patch_bytes, page, entry.veneer != nullptr ? ", via veneer" : "");
     return Status::Ok;
 }
 
@@ -423,8 +568,9 @@ Status remove(HookHandle handle) noexcept {
     }
     const Status st = patch_code(entry.target, entry.saved, entry.patch_bytes);
     if (st != Status::Ok) return st;
-    // The trampoline page is deliberately NOT unmapped: another thread may still be running
-    // inside it (it holds only relocated original code and a jump back, so it stays correct).
+    // The trampoline page (and a veneer page, if there is one) is deliberately NOT unmapped:
+    // another thread may still be running inside it. A trampoline holds only relocated original
+    // code and a jump back, a veneer only a jump to the replacement, so both stay correct.
     entry = Entry{};
     return Status::Ok;
 }
