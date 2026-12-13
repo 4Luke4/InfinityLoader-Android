@@ -22,10 +22,10 @@ against the game libraries before dependent work starts (this project does not g
    `CTlkTable::AddTlkFile` is exported on all four ABIs (ADR-0002); the four 2.7.3.2 games share one
    byte-identical library per ABI.
 
-- 🚧 External mouse and keyboard ([ADR-0006](docs/adr/0006-external-mouse-keyboard.md)): static analysis shows
-   SDL mouse/keyboard events are forwarded and consumed on both 2.7.3.2 and PST 3.2.2.0, so the reported
-   symptoms (cursor, hover, right-click/wheel, shortcuts/edge scroll) have no proven root cause yet. ❓ Needs the
-   device checklist of the ADR before any hook is written.
+- 🚧 External mouse and keyboard ([ADR-0006](docs/adr/0006-external-mouse-keyboard.md)): on one device (OnePlus Pad 3,
+   Android 16, IWD 2.7.3.2 and PST 3.2.2.0) Android delivers correct mouse events, but `CChitin::IsTouchUI()` is
+   hard-wired to 1 in both builds and gates world hover/edge-scroll. ❓ Next: device experiment with a replacement
+   `IsTouchUI()` (effect on UI loading unknown) before any hook ships.
 
 ## Milestone 2 - hooks
 
