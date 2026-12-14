@@ -1,6 +1,6 @@
 # ADR-0007: The loader places a veneer so that functions shorter than 16 bytes can always be hooked
 
-- **Status:** Accepted; host- and qemu-user-tested, and run on one device (2026-12-14, see facts 6-8; other devices/games pending).
+- **Status:** Accepted; host- and qemu-user-tested, and run on one device with two games (2026-12-14, facts 6-13; other devices/games pending).
 - **Date:** 2026-12-13
 - **Deciders:** project maintainer
 - **Relates to:** ADR-0003 (AArch64 backend), ADR-0004 (client API), ADR-0005 (keep PROT_EXEC),
@@ -30,7 +30,11 @@ same code. The decision here is to move that mechanism into the loader.
 | 6 | **Device run (2026-12-14).** OnePlus Pad 3 (`OPD2415`), Android 16 (SDK 36), kernel `6.6.118-android15-8-...-4k`, 4 KiB pages, SELinux `Enforcing`, arm64-v8a, IWD:EE 2.7.3.2. A `libEEex.so` built from EEex-Android `main` with its own veneer **disabled** (the replacement is passed straight through) plus a `libInfinityLoader.so` built from this branch, patched into the game and installed in place with the test key. On 6 consecutive launches all hooks installed every time; on 4 of them the loader reported `target is only N bytes and the replacement is out of reach: veneer at 0x...` and `installed ... (4-byte patch, ..., via veneer)` for `CChitin::IsTouchUI` (8 B), `onNativeTap/LongTap/DoubleTap` (12 B) and `onNativePan/Fling` (4 B); on the other 2 the replacement happened to be in reach (direct `4-byte patch`, no veneer). Veneer pages were one page each, about 6-10 MiB below the hooked code (e.g. veneer `0x7ba20c6000` for the target `0x7ba29fa43c`). | `adb logcat -v time -s EEex:V InfinityLoader:V` per launch |
 | 7 | On the same runs the game process stayed alive after each start, no `SIGSEGV`/`Fatal signal`/`avc: denied` line appeared in logcat, and no veneer `mmap`/`mprotect` warning or error was logged. SELinux therefore did not block the anonymous read+write -> read+execute veneer page. | `adb logcat -d` scan after each launch; `pidof` |
 | 8 | A veneered hook **executes**, not just installs: with `CChitin::IsTouchUI` installed via a veneer (launch 6) the title screen shows the desktop layout with a QUIT GAME button, the known effect of that hook (ADR-0006 fact 19). | screenshot of that launch (`screencap`) |
-| 9 | The shell user cannot read `/proc/sys/vm/mmap_min_addr` (`Permission denied`) on this device, so the 64 KiB placement floor stays a conservative choice, not a measured value. Kernel 6.6 is newer than 4.17, so `MAP_FIXED_NOREPLACE` is native here. | `adb shell cat /proc/sys/vm/mmap_min_addr`, `uname -r` |
+| 9 | **The mmap floor, measured.** A native probe run as the `shell` user on the device (`mmap` with `MAP_FIXED_NOREPLACE` at every 4 KiB page from `0x1000` to `0x20000`) is refused with `EPERM` below `0x8000` and accepted from `0x8000` up, i.e. the effective `vm.mmap_min_addr` is 32 KiB (the file itself is unreadable for `shell`: `Permission denied`). The placement floor `kFloor` = 64 KiB is above it. The probe ran as `shell`, not inside the game process; the threshold is a system-wide setting, but the app's SELinux domain was not probed separately. | probe `mmap` loop pushed to `/data/local/tmp` via `adb`; `adb shell cat /proc/sys/vm/mmap_min_addr` |
+| 10 | On the device kernel an `mmap(..., MAP_FIXED_NOREPLACE)` on an already mapped address fails with `EEXIST` ("File exists") and does not return another address, as under qemu (fact 5). Kernel 6.6 is newer than 4.17. | probe run via `adb shell` |
+| 11 | **PST:EE 3.2.2.0** (`com.beamdog.pstee`, same tablet). With the unmodified test module (its own veneer disabled) all hooks installed on 8 consecutive launches, but always as direct 4-byte patches: the module happened to be in reach each time, so the veneer was not needed. To exercise it deterministically, the test module was changed to hand the loader replacements about 1 GiB away from each target. On 5 launches the loader then built a veneer for each of 7 short targets and installed all of them: `CChitin::IsTouchUI` 8 B, `onNativeTap`/`onNativeLongTap`/`onNativeDoubleTap` 12 B, `onNativePan`/`onNativeFling` 4 B, `onNativeMouse` 12 B (the sizes are the symbol sizes the loader logged; `IsTouchUI` is 8 B in PST as in 2.7.3.2). The game stayed up, no `SIGSEGV`/`Fatal signal` and no mapping-related `avc: denied` appeared, and the module logged its first-call decision (`input mode: auto ... -> desktop UI`), which only the veneered `IsTouchUI` replacement can produce. | `adb logcat -v time -s EEex:V InfinityLoader:V` per launch; `pidof` |
+| 12 | The same forced test on IWD:EE 2.7.3.2 with the final loader (after the retry-loop refactor): 3 launches, 7 veneers each, 0 hooks refused, 0 crashes, the same first-call decision logged. | logcat counts per launch |
+| 13 | The retry loop (refuse -> exclude -> retry, give up after 3, a page placed elsewhere is unmapped) is executed by `tests/test_veneer_page.cpp` on the host and under qemu-user with an injected page mapper. | `ctest` host, `tools/run_qemu_tests.sh` |
 
 ## Decision
 
@@ -38,7 +42,7 @@ same code. The decision here is to move that mechanism into the loader.
    the target is 4..15 bytes long, the patch becomes a single `b` to a *veneer* that the loader creates. A target
    of 16 bytes or more, or a replacement already in reach, behaves exactly as before; a replacement in reach is
    branched to directly (no extra hop). There is **no C ABI change** (`IL_ABI_VERSION` stays 2).
-2. **The veneer** is the 16-byte absolute jump `ldr x16,#8; br x16; .quad replacement` in its own anonymous page,
+2. **The veneer** (`veneer_page.h`; the page mapper is injectable so that the retry loop is testable) is the 16-byte absolute jump `ldr x16,#8; br x16; .quad replacement` in its own anonymous page,
    written while read+write and then switched to read+execute for good (W^X, as for trampolines). It is entered
    only through the 4-byte `b`, where x16 is dead (same contract as the long patch). A `br x16` may land on a
    `bti c`.
@@ -69,10 +73,9 @@ same code. The decision here is to move that mechanism into the loader.
 
 ## Pending
 
-- **The refuse -> exclude -> retry loop of the backend is not executed by any test**; only the Placer's exclusion arithmetic is (`test_veneer_placement`). A large reservation that `/proc/self/maps` does not show could also use up all three attempts; the hook is then refused cleanly (`SystemError`).
-- The 64 KiB placement floor is conservative; the device's `vm.mmap_min_addr` could not be read (fact 9).
-- **Other devices, ROMs and games.** Facts 6-8 are one tablet and one game (IWD 2.7.3.2). BG, BG2, SoD, PST and other SELinux policies are not covered.
-- The `MAP_FIXED_NOREPLACE` fallback for kernels older than 4.17 (address compared after `mmap`) is not exercised on any
-  device (the test device's kernel is 6.6).
+- **The retry loop was never triggered by a real kernel refusal on a device** (no placement was ever refused there); it is tested with an injected mapper (fact 13) and the kernel's `EEXIST` behaviour is confirmed separately (fact 10). A large reservation that `/proc/self/maps` does not show could use up all three attempts; the hook is then refused cleanly (`SystemError`).
+- **Other devices, ROMs and games.** Facts 6-12 are one tablet (IWD 2.7.3.2 and PST 3.2.2.0). BG, BG2, SoD and other SELinux policies are not covered. PST's hooks were verified through a deliberately far test replacement, not through a naturally out-of-reach one.
+- The `mmap_min_addr` probe ran as `shell` (fact 9); other devices may set a higher value (a higher value only costs a retry, never a wrong mapping).
+- The `MAP_FIXED_NOREPLACE` fallback for kernels older than 4.17 (address compared after `mmap`) is tested with an injected mapper only, not on such a device.
 - That `br x16` may land on a `bti c` is the Arm architecture's rule for BTI; it is not exercised here because the engine libraries carry no BTI marking (ADR-0001).
 - Only arm64 has a hook backend; ARMv7/x86 backends will need their own reach analysis.

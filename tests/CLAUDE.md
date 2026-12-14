@@ -10,3 +10,4 @@
   Golden instruction words must come from the NDK assembler (see the header of the test), never by hand.
 - Never add game binaries as fixtures; build synthetic ELF/byte inputs in code.
 - `test_veneer_placement.cpp` and `test_proc_maps.cpp` are portable (host + qemu). The maps reader is tested over a pipe with reads of 1..4096 bytes, because chunk boundaries are where it can break. `test_hook_aarch64.cpp` also covers the veneer path (8/12-byte targets, no page leak on refusal).
+- `test_veneer_page.cpp` injects a page mapper that refuses attempts, so the retry loop is covered without a misbehaving kernel (host + qemu).

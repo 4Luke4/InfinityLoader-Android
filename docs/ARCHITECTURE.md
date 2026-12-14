@@ -29,8 +29,8 @@ load. This document describes the layers; the reasoning behind the mechanism is 
 | Client service table (`il_api`: resolve + hook, ABI 2) | `loader.h`, `loader_api.cpp` | implemented, host + qemu tested (ADR-0004) |
 | Hook engine front-end | `hook.h` | argument validation implemented |
 | AArch64 instruction relocator | `arm64_insn.h` | implemented, unit-tested on every host (golden encodings + fuzz) |
-| Veneer placement + `/proc/self/maps` reader | `veneer_placement.h`, `proc_maps.h` | implemented, unit-tested on every host (placement arithmetic, chunk-boundary parsing) |
-| Hook backend: AArch64 | `hook_backend_aarch64.cpp` | implemented (targets of 4..15 bytes get a veneer when the replacement is out of `b` reach, [ADR-0007](adr/0007-short-function-veneer.md), qemu-tested, **not device-tested**); run under qemu-user in CI ([ADR-0003](adr/0003-aarch64-hook-backend.md)); verified on one device (BG:EE 2.7.3.2, [ADR-0005](adr/0005-keep-exec-while-patching.md)); other games/ROMs pending |
+| Veneer placement, page creation + `/proc/self/maps` reader | `veneer_placement.h`, `veneer_page.h`, `proc_maps.h` | implemented, unit-tested on every host (placement arithmetic, retry loop with an injected mapper, chunk-boundary parsing) |
+| Hook backend: AArch64 | `hook_backend_aarch64.cpp` | implemented (targets of 4..15 bytes get a veneer when the replacement is out of `b` reach, [ADR-0007](adr/0007-short-function-veneer.md), qemu-tested; device-tested on one tablet with IWD 2.7.3.2 and PST 3.2.2.0); run under qemu-user in CI ([ADR-0003](adr/0003-aarch64-hook-backend.md)); verified on one device (BG:EE 2.7.3.2, [ADR-0005](adr/0005-keep-exec-while-patching.md)); other games/ROMs pending |
 | Hook backends: ARMv7, x86, x86_64 | `hook_backend_*.cpp` | **not implemented** (`Status::NotImplemented`) |
 | Lua bridge | - | not started (lives in EEex-Android, see ADR-0001 §4) |
 

@@ -45,7 +45,8 @@ inline constexpr std::uintptr_t kMaxDistance = 0x7000000;
 
 /// The lowest address ever proposed: a conservative floor (64 KiB) that is meant to stay above the
 /// kernel's `vm.mmap_min_addr`, below which mmap is refused; proposing such addresses would only
-/// burn a retry. (The value on a given device was not read; a higher setting merely costs a retry.)
+/// burn a retry. (Measured as 32 KiB on one device, ADR-0007 fact 9; a higher setting elsewhere
+/// merely costs a retry.)
 inline constexpr std::uintptr_t kFloor = 0x10000;
 
 /// How many candidate pages the caller may report as refused (see exclude()).
