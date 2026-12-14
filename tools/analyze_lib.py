@@ -585,12 +585,16 @@ class LdSt:
 def decode_ldst_uimm(insn: int) -> LdSt | None:
     """Decode ``LDR/STR{B,H,W,X}`` (and the sign-extending loads) with an unsigned immediate, else ``None``.
 
-    SIMD/FP registers (bit 26 set) are not general registers and are rejected.
+    SIMD/FP registers (bit 26 set) are not general registers and are rejected.  With ``size == 3`` (8 bytes)
+    the encodings ``opc = 10`` and ``11`` are ``PRFM`` (prefetch, no register is transferred) and unallocated,
+    so they are rejected too; ``size`` 0..2 with ``opc`` 10/11 are the sign-extending loads (``LDRSB/H/W``).
     """
     if (insn & 0x3F000000) != 0x39000000:  # bits 29..24 = 111001: load/store, unsigned immediate, V = 0
         return None
     size = insn >> 30
     opc = (insn >> 22) & 3
+    if size == 3 and opc >= 2:
+        return None  # PRFM / unallocated
     imm12 = (insn >> 10) & 0xFFF
     return LdSt(store=opc == 0, size=1 << size, rn=(insn >> 5) & 31, rt=insn & 31, offset=imm12 << size)
 

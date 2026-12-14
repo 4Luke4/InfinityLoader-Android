@@ -384,6 +384,12 @@ class LoadStoreDecoderTests(unittest.TestCase):
         self.assertEqual(al.decode_ldst_uimm(ldrb).offset, 0x123)
         self.assertEqual(al.decode_ldst_uimm(ldrb).size, 1)
 
+    def test_prefetch_is_not_reported_as_a_load(self):
+        prfm = 0xF9800000 | (0x1080 // 8) << 10 | 8 << 5  # PRFM PLDL1KEEP, [x8, #0x1080]: size 11, opc 10
+        self.assertIsNone(al.decode_ldst_uimm(prfm))
+        ldrsw = 0xB9800000 | (0x1080 // 4) << 10 | 8 << 5 | 9  # LDRSW x9, [x8, #0x1080]: size 10, opc 10: a real load
+        self.assertEqual((al.decode_ldst_uimm(ldrsw).store, al.decode_ldst_uimm(ldrsw).size), (False, 4))
+
     def test_simd_and_other_instructions_are_rejected(self):
         self.assertIsNone(al.decode_ldst_uimm(0xFD400000))  # LDR d0, [x0]: V = 1
         self.assertIsNone(al.decode_ldst_uimm(NOP))
