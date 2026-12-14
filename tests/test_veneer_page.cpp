@@ -58,13 +58,15 @@ int protection_at(std::uintptr_t address) {
 constexpr int kMaxAsked = 8;
 std::uintptr_t g_asked[kMaxAsked];
 int g_asked_count = 0;
-int g_refuse_first = 0;      // refuse this many requests (errno EEXIST)
-bool g_wrong_first = false;  // answer the first request with a page elsewhere
+int g_refuse_first = 0;           // refuse this many requests (errno EEXIST)
+bool g_wrong_first = false;       // answer the first request with a page elsewhere
+std::uintptr_t g_wrong_page = 0;  // where that page was mapped
 
 void reset_mapper(int refuse_first, bool wrong_first) {
     g_asked_count = 0;
     g_refuse_first = refuse_first;
     g_wrong_first = wrong_first;
+    g_wrong_page = 0;
 }
 
 void* scripted_mapper(void* address, std::size_t size) {
@@ -76,7 +78,10 @@ void* scripted_mapper(void* address, std::size_t size) {
         return MAP_FAILED;
     }
     if (n == 0 && g_wrong_first) {  // an old kernel treating the address as a mere hint
-        return mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        void* elsewhere =
+            mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        g_wrong_page = reinterpret_cast<std::uintptr_t>(elsewhere);
+        return elsewhere;
     }
     return mmap(address, size, PROT_READ | PROT_WRITE,
                 MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
@@ -161,6 +166,8 @@ void test_page_placed_elsewhere_is_unmapped_and_not_used() {
           il::Status::Ok);
     CHECK(g_asked_count == 2);
     CHECK(g_asked[0] != g_asked[1]);  // the second attempt chose a different address
+    CHECK(g_wrong_page != 0 && g_wrong_page != g_asked[0]);  // really placed elsewhere
+    CHECK(protection_at(g_wrong_page) == -1);                // ... and unmapped again
     CHECK(page != nullptr && reinterpret_cast<std::uintptr_t>(page) == g_asked[1]);
     if (page != nullptr) {
         check_page_content(page);
