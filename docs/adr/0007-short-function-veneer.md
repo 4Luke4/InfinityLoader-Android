@@ -1,6 +1,6 @@
 # ADR-0007: The loader places a veneer so that functions shorter than 16 bytes can always be hooked
 
-- **Status:** Accepted (design); host- and qemu-user-tested. **Not yet run on a device** (see *Pending*).
+- **Status:** Accepted; host- and qemu-user-tested, and run on one device (2026-12-14, see facts 6-8; other devices/games pending).
 - **Date:** 2026-12-13
 - **Deciders:** project maintainer
 - **Relates to:** ADR-0003 (AArch64 backend), ADR-0004 (client API), ADR-0005 (keep PROT_EXEC),
@@ -27,6 +27,10 @@ same code. The decision here is to move that mechanism into the loader.
 | 3 | `b` encodes a signed 26-bit word offset: -128 MiB ... +128 MiB - 4. | `arm64_insn.h` (`kBranchRangeMin/Max`), tested in `tests/test_arm64_insn.cpp` |
 | 4 | The kernel flag `MAP_FIXED_NOREPLACE` (Linux 4.17) refuses to map over an occupied address instead of replacing it; older kernels ignore the flag and treat the address as a hint. | `mmap(2)`; handled by comparing the returned address |
 | 5 | Under qemu-user, `mmap(..., MAP_FIXED_NOREPLACE)` on an already mapped address fails with `EEXIST` (it does not return another address), and the loader's veneer page lands at the address the placement chose (e.g. `0x1ff000` for a target at `0x2b0000`). | `test_map_fixed_noreplace_refuses_occupied_addresses` and the `veneer at ...` log lines of `qemu-aarch64 build/qemu-aarch64/tests/test_hook_aarch64` |
+| 6 | **Device run (2026-12-14).** OnePlus Pad 3 (`OPD2415`), Android 16 (SDK 36), kernel `6.6.118-android15-8-...-4k`, 4 KiB pages, SELinux `Enforcing`, arm64-v8a, IWD:EE 2.7.3.2. A `libEEex.so` built from EEex-Android `main` with its own veneer **disabled** (the replacement is passed straight through) plus a `libInfinityLoader.so` built from this branch, patched into the game and installed in place with the test key. On 6 consecutive launches all hooks installed every time; on 4 of them the loader reported `target is only N bytes and the replacement is out of reach: veneer at 0x...` and `installed ... (4-byte patch, ..., via veneer)` for `CChitin::IsTouchUI` (8 B), `onNativeTap/LongTap/DoubleTap` (12 B) and `onNativePan/Fling` (4 B); on the other 2 the replacement happened to be in reach (direct `4-byte patch`, no veneer). Veneer pages were one page each, about 6-10 MiB below the hooked code (e.g. veneer `0x7ba20c6000` for the target `0x7ba29fa43c`). | `adb logcat -v time -s EEex:V InfinityLoader:V` per launch |
+| 7 | On the same runs the game process stayed alive after each start, no `SIGSEGV`/`Fatal signal`/`avc: denied` line appeared in logcat, and no veneer `mmap`/`mprotect` warning or error was logged. SELinux therefore did not block the anonymous read+write -> read+execute veneer page. | `adb logcat -d` scan after each launch; `pidof` |
+| 8 | A veneered hook **executes**, not just installs: with `CChitin::IsTouchUI` installed via a veneer (launch 6) the title screen shows the desktop layout with a QUIT GAME button, the known effect of that hook (ADR-0006 fact 19). | screenshot of that launch (`screencap`) |
+| 9 | The shell user cannot read `/proc/sys/vm/mmap_min_addr` (`Permission denied`) on this device, so the 64 KiB placement floor stays a conservative choice, not a measured value. Kernel 6.6 is newer than 4.17, so `MAP_FIXED_NOREPLACE` is native here. | `adb shell cat /proc/sys/vm/mmap_min_addr`, `uname -r` |
 
 ## Decision
 
@@ -66,11 +70,9 @@ same code. The decision here is to move that mechanism into the loader.
 ## Pending
 
 - **The refuse -> exclude -> retry loop of the backend is not executed by any test**; only the Placer's exclusion arithmetic is (`test_veneer_placement`). A large reservation that `/proc/self/maps` does not show could also use up all three attempts; the hook is then refused cleanly (`SystemError`).
-- The 64 KiB placement floor is a conservative guess above `vm.mmap_min_addr`; the device's actual value was not read.
-- **Device run.** Whether SELinux allows the veneer page on real devices is expected (it is an anonymous mapping
-  made read+write, then read+execute, like the trampolines proven in ADR-0005), but not verified here. It needs a
-  client built against a loader with this change (EEex-Android with its own veneer removed) on a device; not done.
-- The `MAP_FIXED_NOREPLACE` fallback for kernels older than 4.17 (address compared after `mmap`) is unit-tested only
-  indirectly; no such device was available.
+- The 64 KiB placement floor is conservative; the device's `vm.mmap_min_addr` could not be read (fact 9).
+- **Other devices, ROMs and games.** Facts 6-8 are one tablet and one game (IWD 2.7.3.2). BG, BG2, SoD, PST and other SELinux policies are not covered.
+- The `MAP_FIXED_NOREPLACE` fallback for kernels older than 4.17 (address compared after `mmap`) is not exercised on any
+  device (the test device's kernel is 6.6).
 - That `br x16` may land on a `bti c` is the Arm architecture's rule for BTI; it is not exercised here because the engine libraries carry no BTI marking (ADR-0001).
 - Only arm64 has a hook backend; ARMv7/x86 backends will need their own reach analysis.
