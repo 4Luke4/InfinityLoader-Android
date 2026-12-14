@@ -10,6 +10,8 @@ they drift). While the version is `0.y.z` the public API is not stable.
 
 ## [Unreleased]
 
+## [0.1.0-alpha.4] - 2026-12-14
+
 ### Added
 
 - **hook:** functions shorter than 16 bytes can always be hooked on AArch64: when the replacement is out of reach of a 4-byte branch the loader maps a veneer page near the target ([ADR-0007](docs/adr/0007-short-function-veneer.md)); no C ABI change
@@ -73,7 +75,8 @@ they drift). While the version is `0.y.z` the public API is not stable.
   `resolve_symbol` and `install_hook`, so clients can use the hook engine without importing more symbols
   (ADR-0004).
 
-[Unreleased]: https://github.com/4Luke4/InfinityLoader-Android/compare/v0.1.0-alpha.3...HEAD
+[Unreleased]: https://github.com/4Luke4/InfinityLoader-Android/compare/v0.1.0-alpha.4...HEAD
+[0.1.0-alpha.4]: https://github.com/4Luke4/InfinityLoader-Android/compare/v0.1.0-alpha.3...v0.1.0-alpha.4
 [0.1.0-alpha.3]: https://github.com/4Luke4/InfinityLoader-Android/compare/v0.1.0-alpha.2...v0.1.0-alpha.3
 [0.1.0-alpha.2]: https://github.com/4Luke4/InfinityLoader-Android/compare/v0.1.0-alpha.1...v0.1.0-alpha.2
 [0.1.0-alpha.1]: https://github.com/4Luke4/InfinityLoader-Android/releases/tag/v0.1.0-alpha.1
