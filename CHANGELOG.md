@@ -10,6 +10,11 @@ they drift). While the version is `0.y.z` the public API is not stable.
 
 ## [Unreleased]
 
+### Added
+
+- **tools:** `analyze_lib.py dump` prints a hex+ASCII view (and optionally a decoded double) of an exported data object or address range on the 64-bit ABIs, for byte-exact ADR evidence
+- **docs:** [ADR-0008](docs/adr/0008-engine-embedded-lua.md): the engine embeds Lua 5.2.4 and exports the C API the Lua bridge needs (static analysis; runtime questions listed as pending)
+
 ## [0.1.0-alpha.4] - 2026-12-14
 
 ### Added

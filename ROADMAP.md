@@ -42,8 +42,9 @@ against the game libraries before dependent work starts (this project does not g
 
 ## Milestone 3 - Lua
 
-8. ❓ Identify the engine's embedded Lua version from its 139 exported `lua_*`/`luaL_*` symbols and decide
-   whether the engine's own VM can be driven directly (ADR-0001 §4).
+8. ✅ The engine embeds **Lua 5.2.4** (`lua_ident`, `lua_version` = 502.0) in both the 2.7.3.2 and the PST 3.2.2.0 builds, exports the
+   C API a bridge needs, and the same names on all four ABIs: the engine's own VM is driven directly
+   ([ADR-0008](docs/adr/0008-engine-embedded-lua.md)). ❓ Still pending there: where/when `g_lua` is set, whether `io`/`os`/`coroutine` exist at runtime, device confirmation.
 9. ⬜ Lua bridge used by EEex-Android.
 
 ## Later
