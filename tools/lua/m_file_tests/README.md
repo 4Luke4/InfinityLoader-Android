@@ -7,7 +7,7 @@ diagnostics, not mods: each one appends a tag to the global `eeex_probe_marker`,
 ## How the results were obtained
 
 1. In the game: *Options -> Data Folder -> Select Folder* once (grants the game access to `Documents/<Game>`).
-2. Copy the files you want to test into `<Data Folder>/override/` (the run used `adb push`).
+2. Copy the files you want to test into `<Data Folder>/override/`. An ordinary file manager works (reported by the project owner); the measured runs used `adb push`.
 3. Press *Import* in the same screen (it mirrors `override/` into the game's own files folder).
 4. Restart the game. To read the marker, use a build that has the EEex-Android probe
    (`adb shell setprop debug.eeex.lua_probe 1`, then `adb logcat -v time -s EEex:V`, line `lua probe [after 150 updates]`).
