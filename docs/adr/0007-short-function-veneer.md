@@ -68,8 +68,10 @@ Provenance of facts 14-16 (scratch builds, all signed with the maintainer's thro
 
 ## Consequences
 
-- Clients no longer need their own veneer code. EEex-Android can delete `src/near_island*` and its tests once it
-  pins a loader release that contains this change (a follow-up there; this ADR does not change that repository).
+- Clients no longer need their own veneer code. EEex-Android pinned the loader release `v0.1.0-alpha.4`, which contains this
+  change, and deleted `src/near_island*` and its tests ([EEex-Android PR #13](https://github.com/4Luke4/EEex-Android/pull/13),
+  merged 2026-12-14; its ADR-0004 item 6 records the device check with an uninstrumented build: IWD 2.7.3.2, 6 launches, veneers built on 2;
+  PST 3.2.2.0, 16 launches, veneers built on 1, with the replacement naturally out of reach).
 - Cost: one extra direct branch and one extra indirect branch per call of a hooked short function; nothing for
   other hooks; one extra page (4 or 16 KiB) per such hook, at installation time only.
 - Hooks installed while a thread is executing the target remain non-atomic (hook.h); unchanged.
