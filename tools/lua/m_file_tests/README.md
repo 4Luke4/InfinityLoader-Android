@@ -14,6 +14,8 @@ diagnostics, not mods: each one appends a tag to the global `eeex_probe_marker`,
    Without the probe, the files still run; only the reporting needs it.
 5. Clean up: delete the files from `override/`, press *Import* again (that empties the game's copy), remove the folder.
 
+Order check: pushing the files in reverse alphabetical order still ran them alphabetically (ADR-0009 fact 16).
+
 Do not keep `M_err1.lua` and `M_err2.lua` installed: each shows a dialog at every start until dismissed.
 File names must fit the 8-character resource-name limit (`CResRef`; a 13-character name did not run, 8-character ones
 did); `X_d.lua` and `M_longer_name.lua` are negative controls and are expected not to run.
