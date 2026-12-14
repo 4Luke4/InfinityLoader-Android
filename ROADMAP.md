@@ -44,7 +44,7 @@ against the game libraries before dependent work starts (this project does not g
 
 8. ✅ The engine embeds **Lua 5.2.4** (`lua_ident`, `lua_version` = 502.0) in both the 2.7.3.2 and the PST 3.2.2.0 builds, exports the
    C API a bridge needs, and the same names on all four ABIs: the engine's own VM is driven directly
-   ([ADR-0008](docs/adr/0008-engine-embedded-lua.md)). Device-verified on one tablet (IWD 2.7.3.2, PST 3.2.2.0): `g_lua` is created by `bootstrapLua()` after the loader and modules are initialised, and the default state has only `_G`, `table`, `string`, `bit32`, `math`, `debug` (no `io`/`os`/`coroutine`/`package`). ❓ Pending there: the `Cucumber=1` path, BG/BG2/SoD, 32-bit ABIs.
+   ([ADR-0008](docs/adr/0008-engine-embedded-lua.md)). Device-verified on one tablet (IWD 2.7.3.2, PST 3.2.2.0): `g_lua` is created by `bootstrapLua()` after the loader and modules are initialised, and the default state has only `_G`, `table`, `string`, `bit32`, `math`, `debug` (no `io`/`os`/`coroutine`/`package`). The engine's own `Cucumber=1` test mode (ini key) also runs `<files>/tests/cucumber.lua` and adds `package`/stub `io`/`os` (device-verified, ADR-0008 fact 20). ❓ Pending there: BG/BG2/SoD, 32-bit ABIs, the meaning of the flag that mode sets.
 9. ⬜ Lua bridge used by EEex-Android.
 
 ## Later
