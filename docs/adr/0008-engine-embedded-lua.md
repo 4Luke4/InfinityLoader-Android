@@ -1,6 +1,6 @@
 # ADR-0008: The engine embeds Lua 5.2.4 and exports its C API
 
-- **Status:** Accepted for the *decision*; every runtime claim is **pending** a device test. All facts below are **static analysis** of the five APKs in the local, uncommitted APK folder (`tools/analyze_lib.py`); nothing was executed on a device.
+- **Status:** Accepted. Facts 1-13 are **static analysis** of the five local APKs (`tools/analyze_lib.py`); facts 14-19 add more static analysis and a **run-time check on one device** (OnePlus Pad 3, Android 16, arm64, IWD:EE 2.7.3.2 and PST:EE 3.2.2.0, 2026-12-14). Anything not covered by those is listed under *Pending*.
 - **Date:** 2026-12-14
 - **Deciders:** project maintainer
 - **Relates to:** ADR-0001 §4 (resolves its *Pending* note); ADR-0002 fact 8; ROADMAP Milestone 3 item 8; EEex-Android ROADMAP Milestone 2.
@@ -38,6 +38,12 @@ Manual citations are to the official manuals at lua.org; only passages read verb
 | 11 | tolua-style binding API exported (64 `tolua_*` names, e.g. `tolua_BaldurLUA_open`, `tolua_usertype`, `tolua_cclass`, `tolua_pushusertype`, `tolua_tousertype`, `tolua_isusertype`, `tolua_variable`, `tolua_function`). `luaopen_BaldurLUA` is the game's own binding module. Which tolua release this is was **not** determined. | `symbols` (fact 4 regex); same 64 names in BG and PST |
 | 12 | Standard library openers exported: `luaopen_base`, `package`, `string`, `table`, `math`, `debug`, `bit32` (+ `coroutine` in BG, **absent in PST**) and third-party `luaopen_lpeg`, `luaopen_socket_core`, `luaopen_mime_core`. **No** `luaopen_io` or `luaopen_os`, and no `luaL_openlibs`. An unexported opener could still exist, so this does not prove `io`/`os` are missing at runtime. | `symbols` (fact 4 regex) |
 | 13 | `g_lua` is an exported 8-byte `OBJECT` in `.bss` (not file-backed; `dump` refuses it). Code reaches it through a GOT slot (`R_AARCH64_GLOB_DAT g_lua`, BG slot `0xc5e7b8`). `luaSavedLocale` is exported only by PST (ADR-0002). | `symbols '^g_lua$'`, `relocs 'g_lua'`, `dump --symbol g_lua` (error) |
+| 14 | `SDL_main` is the only caller of `bootstrapLua()`: its first game call (after `signal`, `SDL_Init`, a `CString` assignment) is `bootstrapLua()`, before `dimmInitPathNames`, `dimmMount`, `initEngineSettings`, `chReadIniFile`, the `CBaldurChitin` constructor and `Init`. `CLUAConsole::LuaInit()` is called later, after `CBaldurChitin::Init`. PST exports `SDL_main`, `bootstrapLua()`, `enableCucumberSupport()` and `CLUAConsole::LuaInit()` too (its disassembly was not read). | `disasm --symbol SDL_main` (BG: `bl` at `0x5c15e0`, `LuaInit` at `0x5c1654`); `symbols 'bootstrapLua\|enableCucumberSupport\|^SDL_main\|CLUAConsole::LuaInit'` (both builds) |
+| 15 | `bootstrapLua()` (BG `0x5c1060`, 516 bytes) calls `luaL_newstate`, stores the result into `g_lua` through the GOT slot of fact 13 (`str x0,[x19]`), then calls `luaL_requiref` exactly **six** times, with the names `_G`, `table`, `string`, `bit32`, `math`, `debug` and the openers `luaopen_base`, `luaopen_table`, `luaopen_string`, `luaopen_bit32`, `luaopen_math`, `luaopen_debug`; it then sets a panic handler, runs three built-in Lua chunks (option/profile helpers such as `SetPrivateProfileString`, `getOptionsSection`, language helpers) and registers C functions as globals (two `lua_pushcclosure`/`lua_setglobal` pairs in the listing). It opens neither `package`, `coroutine`, `io` nor `os`. | `disasm --symbol 'bootstrapLua()'`; names via `dump --address 0x3865af` (`_G`), `0x3a700d`, `0x38eb9b`, `0x380158`, `0x3aad3e`, `0x38ab6a`; openers via `relocs GLOB_DAT` (slots loaded as `x2` before each `luaL_requiref@plt`) |
+| 16 | `enableCucumberSupport()` (BG `0x5c0c34`) is the only code that opens `package` (name string `package` at `0x3a0dda`) and that references the openers of `socket_core`, `mime_core`, `lpeg` and `coroutine`. `SDL_main` calls it only if `BGGetPrivateProfileInt("Program Options", "Cucumber", 0)` is non-zero (strings at `0x3a9088` and `0x38eba2`), i.e. only if the game's ini file sets `Cucumber`; the call then also stores 1 into a field of `CBaldurChitin`. What the function registers was only partly read. | `disasm --symbol 'enableCucumberSupport()'`; `disasm --symbol SDL_main`; `dump --address 0x3a9088 --length 16`, `--address 0x38eba2 --length 16`; `relocs 'luaopen_package\|luaopen_coroutine\|luaopen_lpeg\|luaopen_socket\|luaopen_mime'` |
+| 17 | **Run time, both games:** with the module's diagnostic probe (EEex-Android, off unless the property `debug.eeex.lua_probe` is `1`) the hook on `bootstrapLua()` fired **35-41 ms after it was installed**; `g_lua` was `0x0` at install time, `0x0` on entry and non-null on return. So the loader and the module are initialised **before** the engine creates its Lua state, and the state can be captured with a hook on `bootstrapLua()` (a 4-byte patch, no veneer). | logcat tag `EEex`: `lua probe: g_lua at install time = 0x0`, `bootstrapLua() entered 41 ms after ... g_lua before = 0x0`, `returned; g_lua after = 0xb400...` (IWD 2.7.3.2: 41 ms, PST 3.2.2.0: 35 ms) |
+| 18 | **Run time, both games, at both observation points** (right after `bootstrapLua()` and after `CLUAConsole::LuaInit()` returned): `_VERSION` is `Lua 5.2`; `_G`, `table`, `string`, `bit32`, `math`, `debug` are tables; **`io`, `os`, `coroutine`, `package`, `require`, `lpeg`, `socket`, `mime` are `nil`**. The Lua stack height was 0 before and after the probe's chunk (nothing left behind). This matches facts 15-16: PST's missing `luaopen_coroutine` export (fact 12) makes no difference to the default state. | logcat: `lua probe [after bootstrapLua]: Lua 5.2 _G=table table=table string=table bit32=table math=table debug=table io=nil os=nil coroutine=nil package=nil require=nil lpeg=nil socket=nil mime=nil`, identical line `[after LuaInit]` |
+| 19 | The game keeps running with the two hooks active: IWD stayed alive for 30 s after launch; PST played its intro cinematic (screenshot) and stayed alive. The probe's chunk used only exported API of fact 10 (`luaL_loadstring`, `lua_pcallk`, `lua_tolstring`, `lua_gettop`, `lua_settop`) and the 5.2 signatures of the cited headers worked as declared. | device session of 2026-12-14; `pidof` after 30 s |
 
 ## Decision
 
@@ -48,20 +54,19 @@ Manual citations are to the official manuals at lua.org; only passages read verb
 2. **Resolve every `lua_*` function by exported name** through the loader's resolver (tier 1, ADR-0001 §3); never by
    address and never by linking against a bundled Lua. Any Lua 5.2 header definitions (struct layouts, constants such
    as fact 9) must be checked against the binary first; vendoring headers is pending a licence review (below).
-3. **Do not assume `io`, `os` or `coroutine` are available** to mods until checked on a device (fact 12).
+3. **Mods can rely on `_G`, `table`, `string`, `bit32`, `math` and `debug` only.** `io`, `os`, `coroutine`, `package` and `require` do not exist in the default state (fact 18); a bridge that needs them must provide its own implementation, which is an EEex-Android decision, not assumed here.
+4. **Capture the state with a hook on `bootstrapLua()`** (facts 14, 15, 17): it runs after the loader and modules are initialised and before the rest of the game start-up; read `g_lua` on return.
 
-## Pending (needs a device or further analysis; none is assumed true)
+## Pending (needs more work; none is assumed true)
 
-- Whether `io`, `os` and `coroutine` tables exist at runtime in each game (check `_G` from a hook).
-- Where and when `g_lua` is assigned (which exported function) and whether that is before or after the loader's
-  constructor: `analyze_lib.py xrefs` decodes ADRP+ADD only; finding writers through the GOT slot (ADRP+LDR) needs a
-  small decoder extension. This is the candidate hook point for "Lua state ready".
-- 32-bit ABIs: only the exported-name evidence (fact 5) applies; no `lua_ident` dump (the tool parses 64-bit ELF only).
+- The `Cucumber=1` path (fact 16): what `enableCucumberSupport()` registers and what a mod could then see. Not run on a device.
+- BG, BG2 and SoD were not run (they ship the byte-identical library of IWD, ADR-0002 fact 1); only IWD 2.7.3.2 and PST 3.2.2.0 were run, on one device.
+- 32-bit ABIs: only the exported-name evidence (fact 5) applies; no `lua_ident` dump (the tool parses 64-bit ELF only) and no run (the device is arm64).
 - Which tolua release the 64 `tolua_*` functions belong to, and the layout of the engine's userdata types (EEex-Android Milestone 2 item 9).
 - Legal/licensing review before vendoring any Lua 5.2 headers into the repo (Lua itself is MIT-licensed; confirm and record).
 
 ## Consequences
 
-- ROADMAP Milestone 3 item 8 is answered; item 9 (Lua bridge) can start with a state-capture hook once the `g_lua` writer is found.
+- ROADMAP Milestone 3 item 8 is answered, and item 9 (Lua bridge) can start: the state-capture point is known and was exercised on a device (facts 14-19).
 - EEex-Android's registry names map onto the 5.2 API; upstream EEex code written for other Lua versions must not be assumed portable (names only are reproduced there, clean-room).
-- PST differs from 2.7.3.2 only in `luaSavedLocale` and the missing `luaopen_coroutine` export; the bridge needs no per-game Lua API table.
+- PST differs from 2.7.3.2 only in `luaSavedLocale` and the missing `luaopen_coroutine` export; at run time the default Lua state was identical in both games, so the bridge needs no per-game Lua API table.
