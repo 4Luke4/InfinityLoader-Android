@@ -12,7 +12,8 @@ they drift). While the version is `0.y.z` the public API is not stable.
 
 ### Added
 
-- **tools:** `analyze_lib.py dump` prints a hex+ASCII view (and optionally a decoded double) of an exported data object or address range on the 64-bit ABIs, for byte-exact ADR evidence
+- **tools:** `analyze_lib.py dump` prints a hex+ASCII view (and optionally a decoded double) of an exported data object or address range, for byte-exact ADR evidence; ELF32 images (armeabi-v7a, x86) are now parsed too
+- **tools:** `analyze_lib.py callers` (direct and PLT-stub call sites of an exported function), `gotrefs` (code that loads an exported variable's GOT slot, and the stores through it) and `fieldrefs` (loads/stores at one byte offset), so "who calls/writes/touches X" claims are reproducible with the committed tool (AArch64)
 - **docs:** [ADR-0009](docs/adr/0009-stock-lua-surface.md) and `tools/lua/survey_engine_lua.lua`: what Lua can reach in the stock engine (4,731/3,165 Lua and 172/166 native global functions, no bound sprite/area classes, no memory or native-code primitive by name); device-measured on IWD 2.7.3.2 and PST 3.2.2.0
 - **docs:** [ADR-0008](docs/adr/0008-engine-embedded-lua.md): the engine embeds Lua 5.2.4 and exports the C API the Lua bridge needs (static analysis plus a run-time check on one device: the state is created after the loader is initialised, and `io`/`os`/`coroutine`/`package` are absent by default)
 

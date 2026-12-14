@@ -12,7 +12,12 @@ about a native library *without ever writing the library (or any game data) to d
 ``xrefs``    which AArch64 instructions *reference* a given address or string?
 ``relocs``   which dynamic relocations (GOT slots, pointer tables) match a regular expression?
 ``disasm``   what does a given function / address range look like?  (delegates to ``llvm-objdump``)
-``dump``     what are the raw bytes of a data object / address range?  (64-bit ABIs; see below)
+``dump``     what are the raw bytes of a data object / address range?  (any ABI)
+``callers``  which AArch64 branch instructions call an exported function, directly or through its PLT stub?
+``gotrefs``  which AArch64 code loads the address of an exported *variable* from its GOT slot, and which of
+             those then store through it?  (who writes a global such as ``g_lua``)
+``fieldrefs`` which AArch64 loads/stores use a given byte offset from some base pointer?  (who touches
+             a structure member whose offset is known)
 
 Privacy / legal design
 ----------------------
@@ -66,6 +71,7 @@ ABIS = ("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
 
 # ELF constants used below (System V ABI / elf.h).
 ELF_MAGIC = b"\x7fELF"
+ELFCLASS32 = 1
 ELFCLASS64 = 2
 PT_LOAD = 1
 SHT_NOBITS = 8
@@ -241,30 +247,54 @@ class Elf:
 
 
 def parse_elf(data: bytes) -> Elf:
-    """Parse the ELF64 little-endian header, program headers and section headers."""
+    """Parse a little-endian ELF32 or ELF64 header, program headers and section headers.
+
+    The two classes differ only in field widths and in where fields sit (ELF spec, "ELF header" and
+    "Program header"): ELF32 uses 4-byte addresses/offsets and puts ``p_flags`` *after* ``p_memsz``, ELF64
+    uses 8-byte ones and moves ``p_flags`` up to second place.  Supporting both lets ``dump`` and ``strings``
+    read the 32-bit ABIs (armeabi-v7a, x86) as well; instruction decoding (``xrefs`` and friends) is still
+    AArch64 only and checks ``Elf.machine``.
+    """
     if data[:4] != ELF_MAGIC:
         raise AnalysisError("not an ELF file (bad magic)")
-    if data[4] != ELFCLASS64 or data[5] != 1:
-        raise AnalysisError("only 64-bit little-endian ELF is parsed here (the 32-bit ABIs use llvm-readelf)")
-    # e_machine @0x12, e_phoff @0x20, e_shoff @0x28, e_phentsize/num @0x36/0x38, e_shentsize/num/shstrndx @0x3A..
+    if data[4] not in (ELFCLASS32, ELFCLASS64) or data[5] != 1:
+        raise AnalysisError("only little-endian ELF32/ELF64 is parsed here")
+    is64 = data[4] == ELFCLASS64
     (machine,) = struct.unpack_from("<H", data, 0x12)
-    (phoff,) = struct.unpack_from("<Q", data, 0x20)
-    (shoff,) = struct.unpack_from("<Q", data, 0x28)
-    phentsize, phnum, shentsize, shnum, shstrndx = struct.unpack_from("<HHHHH", data, 0x36)
+    if is64:
+        # e_phoff @0x20, e_shoff @0x28, e_phentsize/num @0x36/0x38, e_shentsize/num/shstrndx @0x3A..
+        (phoff,) = struct.unpack_from("<Q", data, 0x20)
+        (shoff,) = struct.unpack_from("<Q", data, 0x28)
+        phentsize, phnum, shentsize, shnum, shstrndx = struct.unpack_from("<HHHHH", data, 0x36)
+    else:
+        # e_phoff @0x1C, e_shoff @0x20, e_phentsize/num @0x2A/0x2C, e_shentsize/num/shstrndx @0x2E..
+        (phoff,) = struct.unpack_from("<I", data, 0x1C)
+        (shoff,) = struct.unpack_from("<I", data, 0x20)
+        phentsize, phnum, shentsize, shnum, shstrndx = struct.unpack_from("<HHHHH", data, 0x2A)
 
     segments = []
     for i in range(phnum):
-        # Elf64_Phdr: p_type(4) p_flags(4) p_offset(8) p_vaddr(8) p_paddr(8) p_filesz(8) p_memsz(8) p_align(8)
-        p_type, _flags, offset, vaddr, _paddr, filesz, memsz, _align = struct.unpack_from(
-            "<IIQQQQQQ", data, phoff + i * phentsize
-        )
+        if is64:
+            # Elf64_Phdr: p_type(4) p_flags(4) p_offset(8) p_vaddr(8) p_paddr(8) p_filesz(8) p_memsz(8) p_align(8)
+            p_type, _flags, offset, vaddr, _paddr, filesz, memsz, _align = struct.unpack_from(
+                "<IIQQQQQQ", data, phoff + i * phentsize
+            )
+        else:
+            # Elf32_Phdr: p_type(4) p_offset(4) p_vaddr(4) p_paddr(4) p_filesz(4) p_memsz(4) p_flags(4) p_align(4)
+            p_type, offset, vaddr, _paddr, filesz, memsz, _flags, _align = struct.unpack_from(
+                "<IIIIIIII", data, phoff + i * phentsize
+            )
         if p_type == PT_LOAD:
             segments.append(Segment(offset, vaddr, filesz, memsz))
 
     raw = []
     for i in range(shnum):
-        # Elf64_Shdr: sh_name(4) sh_type(4) sh_flags(8) sh_addr(8) sh_offset(8) sh_size(8) ...
-        name, typ, flags, addr, offset, size = struct.unpack_from("<IIQQQQ", data, shoff + i * shentsize)
+        if is64:
+            # Elf64_Shdr: sh_name(4) sh_type(4) sh_flags(8) sh_addr(8) sh_offset(8) sh_size(8) ...
+            name, typ, flags, addr, offset, size = struct.unpack_from("<IIQQQQ", data, shoff + i * shentsize)
+        else:
+            # Elf32_Shdr: sh_name(4) sh_type(4) sh_flags(4) sh_addr(4) sh_offset(4) sh_size(4) ...
+            name, typ, flags, addr, offset, size = struct.unpack_from("<IIIIII", data, shoff + i * shentsize)
         raw.append((name, typ, flags, addr, offset, size))
     sections = []
     if shnum and shstrndx < shnum:
@@ -514,6 +544,229 @@ def cmd_dump(lib: MemfdFile, elf: Elf, args: argparse.Namespace) -> int:
     return 0
 
 
+# --------------------------------------------------------------------------------------------
+# callers / gotrefs / fieldrefs (AArch64 instruction scans)
+# --------------------------------------------------------------------------------------------
+#
+# Background: how AArch64 code reaches a function or a variable that lives in another place
+#
+#   * ``BL imm26`` / ``B imm26`` (Arm ARM, "Branch, Conditional... / Unconditional branch (immediate)"):
+#     bits 31..26 are 100101 (BL) or 000101 (B); imm26 is a signed word offset, so the target is
+#     ``pc + 4 * sign_extend(imm26)``.
+#   * A call through the *procedure linkage table* (PLT) is a ``BL`` to a small stub that loads a pointer
+#     from a GOT slot and branches to it.  Even calls between two functions of the SAME library go through
+#     the PLT when the symbol is exported, which is why an exported function's callers cannot be found
+#     by looking for branches to its own address only.  The stub is ``adrp x16, page; ldr x17, [x16, #off]``.
+#   * A global variable is reached through the GOT too: ``adrp xN, page; ldr xN, [xN, #off]`` loads the
+#     variable's *address* (the slot holds it, ``R_AARCH64_GLOB_DAT``); a later ``ldr``/``str`` through xN
+#     reads or writes the variable.
+#   * A structure member is ``ldr/str Rt, [Xn, #imm]`` (unsigned, scaled immediate, "Load/store register
+#     (unsigned immediate)"): bits 29..27 = 111, bit 26 = 0 for general registers, bits 25..24 = 01,
+#     bits 23..22 = opc (00 store, 01 load, 10/11 sign-extending load), bits 21..10 = imm12, bits 9..5 = Rn,
+#     bits 4..0 = Rt, and bits 31..30 = log2 of the access size; the byte offset is ``imm12 << size``.
+
+# After an ADRP, the matching LDR normally follows within a few instructions (same window as xrefs).
+GOT_LOAD_WINDOW_INSNS = 16
+# A store through a pointer just loaded from the GOT normally follows closely too.
+GOT_STORE_WINDOW_INSNS = 12
+
+
+@dataclass(frozen=True)
+class LdSt:
+    """A decoded load/store (unsigned immediate, general registers)."""
+
+    store: bool
+    size: int  # access size in bytes: 1, 2, 4 or 8
+    rn: int  # base register
+    rt: int  # transfer register
+    offset: int  # byte offset from the base
+
+
+def decode_ldst_uimm(insn: int) -> LdSt | None:
+    """Decode ``LDR/STR{B,H,W,X}`` (and the sign-extending loads) with an unsigned immediate, else ``None``.
+
+    SIMD/FP registers (bit 26 set) are not general registers and are rejected.
+    """
+    if (insn & 0x3F000000) != 0x39000000:  # bits 29..24 = 111001: load/store, unsigned immediate, V = 0
+        return None
+    size = insn >> 30
+    opc = (insn >> 22) & 3
+    imm12 = (insn >> 10) & 0xFFF
+    return LdSt(store=opc == 0, size=1 << size, rn=(insn >> 5) & 31, rt=insn & 31, offset=imm12 << size)
+
+
+def decode_branch(insn: int, pc: int) -> tuple[str, int] | None:
+    """Return ``("bl" | "b", target)`` for ``BL``/``B`` (immediate), else ``None``."""
+    top = insn >> 26
+    if top not in (0b100101, 0b000101):
+        return None
+    imm = _sign_extend(insn & 0x3FFFFFF, 26)
+    return ("bl" if top == 0b100101 else "b", pc + 4 * imm)
+
+
+def find_branches(code: bytes, base: int, targets: dict[int, str]) -> Iterator[tuple[int, str, int, str]]:
+    """Yield ``(pc, "bl"|"b", target, label)`` for every branch in ``code`` whose target is in ``targets``."""
+    for i, (insn,) in enumerate(struct.iter_unpack("<I", code[: len(code) // 4 * 4])):
+        pc = base + 4 * i
+        hit = decode_branch(insn, pc)
+        if hit and hit[1] in targets:
+            yield pc, hit[0], hit[1], targets[hit[1]]
+
+
+def find_plt_stubs(plt: bytes, base: int, slots: set[int]) -> dict[int, int]:
+    """Map PLT stub address -> GOT slot address, for stubs that load one of ``slots``.
+
+    A stub starts with ``adrp x16, page`` followed by ``ldr x17, [x16, #off]``; the slot is ``page + off``.
+    """
+    words = [w for (w,) in struct.iter_unpack("<I", plt[: len(plt) // 4 * 4])]
+    stubs: dict[int, int] = {}
+    for i in range(len(words) - 1):
+        adrp_hit = decode_adrp(words[i], base + 4 * i)
+        nxt = decode_ldst_uimm(words[i + 1])
+        if adrp_hit and nxt and not nxt.store and nxt.size == 8 and nxt.rn == adrp_hit[0]:
+            slot = adrp_hit[1] + nxt.offset
+            if slot in slots:
+                stubs[base + 4 * i] = slot
+    return stubs
+
+
+@dataclass(frozen=True)
+class GotRef:
+    adrp_pc: int
+    ldr_pc: int
+    reg: int  # register that holds the variable's address after the LDR
+    stores: tuple[int, ...]  # pcs of stores THROUGH that register (offset 0) within the window
+
+
+def find_got_refs(code: bytes, base: int, slot: int) -> Iterator[GotRef]:
+    """Find ``adrp xN, page`` + ``ldr xM, [xN, #off]`` pairs that load the GOT slot ``slot``.
+
+    For each one also report the stores ``str Rt, [xM]`` (offset 0, same base register) that follow within
+    a short window: those write the variable the slot points to.  The scan stops early when xM is
+    overwritten (any load into xM, or another ADRP into it), so a reused register is not misattributed.
+    """
+    words = [w for (w,) in struct.iter_unpack("<I", code[: len(code) // 4 * 4])]
+    for i, w in enumerate(words):
+        adrp_hit = decode_adrp(w, base + 4 * i)
+        if not adrp_hit or adrp_hit[1] != (slot & PAGE_MASK):
+            continue
+        for j in range(i + 1, min(i + 1 + GOT_LOAD_WINDOW_INSNS, len(words))):
+            ld = decode_ldst_uimm(words[j])
+            if ld and not ld.store and ld.size == 8 and ld.rn == adrp_hit[0] and (slot & ~PAGE_MASK) == ld.offset:
+                stores = []
+                for k in range(j + 1, min(j + 1 + GOT_STORE_WINDOW_INSNS, len(words))):
+                    nxt = decode_ldst_uimm(words[k])
+                    if nxt and nxt.rn == ld.rt and nxt.offset == 0 and nxt.store:
+                        stores.append(base + 4 * k)
+                    # stop when the register that holds the address is overwritten
+                    if (nxt and not nxt.store and nxt.rt == ld.rt) or (
+                        (a2 := decode_adrp(words[k], base + 4 * k)) and a2[0] == ld.rt
+                    ):
+                        break
+                yield GotRef(base + 4 * i, base + 4 * j, ld.rt, tuple(stores))
+                break
+
+
+def find_field_refs(code: bytes, base: int, offset: int, size: int | None = None) -> Iterator[tuple[int, LdSt]]:
+    """Yield ``(pc, decoded)`` for every unsigned-immediate load/store whose byte offset is ``offset``."""
+    for i, (insn,) in enumerate(struct.iter_unpack("<I", code[: len(code) // 4 * 4])):
+        d = decode_ldst_uimm(insn)
+        if d and d.offset == offset and (size is None or d.size == size):
+            yield base + 4 * i, d
+
+
+def _dynamic_slots(lib: MemfdFile, name: str, kind: str) -> set[int]:
+    """GOT slot addresses of relocations of type ``kind`` (``GLOB_DAT`` / ``JUMP_SLOT``) bound to symbol ``name``.
+
+    ``name`` is compared with the demangled symbol text (as ``relocs`` prints it); a trailing ``(...)``
+    parameter list is part of it for C++ functions, e.g. ``bootstrapLua()``.
+    """
+    slots: set[int] = set()
+    for line in run_tool("llvm-readelf", ["-r", "-W", "--demangle"], lib).splitlines():
+        parts = line.split()
+        # `Offset Info Type Symbol's-Value Symbol's-Name + Addend`
+        if len(parts) >= 5 and parts[2].endswith(kind):
+            sym = " ".join(parts[4:]).rsplit(" + ", 1)[0]
+            if sym == name:
+                slots.add(int(parts[0], 16))
+    return slots
+
+
+def _exported_function_address(lib: MemfdFile, name: str) -> int:
+    for line in run_tool("llvm-readelf", ["--dyn-syms", "-W", "--demangle"], lib).splitlines():
+        parts = line.split(None, 7)
+        if len(parts) == 8 and parts[3] == "FUNC" and parts[7] == name and int(parts[1], 16):
+            return int(parts[1], 16)
+    raise AnalysisError(f"no exported function named exactly {name!r} (try `symbols` first)")
+
+
+def _text_of(elf: Elf) -> tuple[bytes, int]:
+    text = elf.section(".text")
+    return elf.data[text.offset : text.offset + text.size], text.addr
+
+
+def cmd_callers(lib: MemfdFile, elf: Elf, args: argparse.Namespace) -> int:
+    """List the branch instructions that call an exported function (direct, or through its PLT stub)."""
+    if elf.machine != EM_AARCH64:
+        raise AnalysisError("callers decodes AArch64 only; pass --abi arm64-v8a")
+    address = _exported_function_address(lib, args.symbol)
+    targets = {address: "direct"}
+    slots = _dynamic_slots(lib, args.symbol, "JUMP_SLOT")
+    if slots:
+        plt = elf.section(".plt")
+        for stub, slot in find_plt_stubs(elf.data[plt.offset : plt.offset + plt.size], plt.addr, slots).items():
+            targets[stub] = f"via PLT stub {stub:#x} (slot {slot:#x})"
+    code, base = _text_of(elf)
+    symbols = _symbol_index(args)
+    total = 0
+    for pc, kind, _target, label in find_branches(code, base, targets):
+        print(f"{pc:#x} {kind} -> {args.symbol} [{label}]  in {symbols(pc)}")
+        total += 1
+    print(
+        f"-- {total} call site(s) (targets tried: {len(targets)}: the function and {len(targets) - 1} PLT stub(s))",
+        file=sys.stderr,
+    )
+    return 0 if total else 1
+
+
+def cmd_gotrefs(lib: MemfdFile, elf: Elf, args: argparse.Namespace) -> int:
+    """List code that loads the GOT slot of an exported variable and the stores through the loaded pointer."""
+    if elf.machine != EM_AARCH64:
+        raise AnalysisError("gotrefs decodes AArch64 only; pass --abi arm64-v8a")
+    slots = _dynamic_slots(lib, args.symbol, "GLOB_DAT")
+    if not slots:
+        raise AnalysisError(
+            f"no GLOB_DAT relocation is bound to {args.symbol!r} (is it exported and used through the GOT?)"
+        )
+    code, base = _text_of(elf)
+    symbols = _symbol_index(args)
+    refs = writes = 0
+    for slot in sorted(slots):
+        for ref in find_got_refs(code, base, slot):
+            refs += 1
+            if args.writes_only and not ref.stores:
+                continue
+            kind = f"STORE at {', '.join(f'{pc:#x}' for pc in ref.stores)}" if ref.stores else "load/other"
+            writes += bool(ref.stores)
+            print(f"{ref.ldr_pc:#x} slot {slot:#x} x{ref.reg}  {kind}  in {symbols(ref.ldr_pc)}")
+    print(f"-- {refs} reference(s) to the GOT slot, {writes} followed by a store through the pointer", file=sys.stderr)
+    return 0 if refs else 1
+
+
+def cmd_fieldrefs(lib: MemfdFile, elf: Elf, args: argparse.Namespace) -> int:
+    """List loads/stores at one byte offset (any base register); the caller decides which hits are the member."""
+    if elf.machine != EM_AARCH64:
+        raise AnalysisError("fieldrefs decodes AArch64 only; pass --abi arm64-v8a")
+    code, base = _text_of(elf)
+    symbols = _symbol_index(args)
+    total = 0
+    for pc, d in find_field_refs(code, base, int(args.offset, 0), args.size):
+        print(f"{pc:#x} {'STORE' if d.store else 'LOAD '} {d.size}-byte base=x{d.rn} rt={d.rt}  in {symbols(pc)}")
+        total += 1
+    print(f"-- {total} access(es) at offset {int(args.offset, 0):#x}", file=sys.stderr)
+    return 0 if total else 1
+
+
 def cmd_xrefs(elf: Elf, args: argparse.Namespace) -> int:
     if elf.machine != EM_AARCH64:
         raise AnalysisError("xrefs decodes AArch64 only; pass --abi arm64-v8a")
@@ -608,12 +861,25 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("regex")
     p.add_argument("--exact", action="store_true", help="treat REGEX as a literal and require a whole C string")
 
-    p = sub.add_parser("dump", help="hex+ASCII dump of an exported object or address range (64-bit ABIs only)")
+    p = sub.add_parser("dump", help="hex+ASCII dump of an exported object or address range")
     grp = p.add_mutually_exclusive_group(required=True)
     grp.add_argument("--symbol", help="exact (mangled) exported symbol name; defaults to its whole st_size")
     grp.add_argument("--address", help="virtual address (e.g. 0x3c7652)")
     p.add_argument("--length", type=int, help=f"bytes to show (default: symbol size, else {DUMP_DEFAULT_LENGTH})")
     p.add_argument("--double", action="store_true", help="also decode the 8 bytes as a little-endian double")
+
+    p = sub.add_parser("callers", help="AArch64: branches that call an exported function (direct and via PLT stub)")
+    p.add_argument("--symbol", required=True, help="exact demangled exported function name, e.g. 'bootstrapLua()'")
+
+    p = sub.add_parser(
+        "gotrefs", help="AArch64: code that loads an exported variable's GOT slot, and stores through it"
+    )
+    p.add_argument("--symbol", required=True, help="exact (demangled) name of the exported variable, e.g. g_lua")
+    p.add_argument("--writes-only", action="store_true", help="only references followed by a store through the pointer")
+
+    p = sub.add_parser("fieldrefs", help="AArch64: loads/stores at one byte offset from any base pointer")
+    p.add_argument("--offset", required=True, help="byte offset, e.g. 0x1080")
+    p.add_argument("--size", type=int, choices=(1, 2, 4, 8), help="only accesses of this many bytes")
 
     p = sub.add_parser("xrefs", help="find AArch64 ADRP+ADD/ADR references to a string or address")
     grp = p.add_mutually_exclusive_group(required=True)
@@ -652,6 +918,12 @@ def main(argv: list[str] | None = None) -> int:
             elf = parse_elf(data)
             if args.cmd == "dump":
                 return cmd_dump(lib, elf, args)
+            if args.cmd == "callers":
+                return cmd_callers(lib, elf, args)
+            if args.cmd == "gotrefs":
+                return cmd_gotrefs(lib, elf, args)
+            if args.cmd == "fieldrefs":
+                return cmd_fieldrefs(lib, elf, args)
             return cmd_strings(elf, args) if args.cmd == "strings" else cmd_xrefs(elf, args)
     except AnalysisError as exc:
         print(

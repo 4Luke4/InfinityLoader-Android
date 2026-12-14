@@ -4,7 +4,7 @@
   tested in `tests/test_release.py`; change both together. It prints `::error` annotations for CI.
 - `commitlint.py`: Conventional Commits validator (CI + local). Keep its type list in sync with
   `.gitmessage` and `CONTRIBUTING.md`.
-- `analyze_lib.py`: read-only RE helper (symbols / strings / relocs / AArch64 xrefs / disasm / dump) that reads the library from
+- `analyze_lib.py`: read-only RE helper (symbols / strings / relocs / AArch64 xrefs / disasm / dump / callers / gotrefs / fieldrefs; `dump`, `strings` and the others also read the 32-bit ABIs, the three scans are AArch64 only) that reads the library from
   the APK into a memfd. APKs are found via `--apk-dir`, `$GAME_APK_DIR`, or the workspace default `../apk` (outside both repos). Every address quoted in an ADR must be reproducible with it; tests in
   `tests/test_analyze_lib.py` use a synthetic ELF.
 - `lua/survey_engine_lua.lua`: read-only Lua diagnostic run through the engine's Cucumber mode (steps in its header; ADR-0009). Lua 5.2 only, calls nothing from the game's bindings.
