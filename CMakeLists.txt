@@ -47,6 +47,7 @@ add_library(infinityloader_core STATIC
     src/arm64_insn.cpp
     src/proc_maps.cpp
     src/veneer_placement.cpp
+    src/veneer_page.cpp
     src/hook.cpp
     src/hook_backend_aarch64.cpp
     src/hook_backend_arm.cpp
