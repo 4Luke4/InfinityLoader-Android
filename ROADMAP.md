@@ -24,7 +24,7 @@ against the game libraries before dependent work starts (this project does not g
 
 - 🚧 External mouse and keyboard ([ADR-0006](docs/adr/0006-external-mouse-keyboard.md)): on one device (OnePlus Pad 3,
    Android 16, IWD 2.7.3.2 and PST 3.2.2.0) Android delivers correct mouse events, but `CChitin::IsTouchUI()` is
-   hard-wired to 1 in both builds and gates world hover/edge-scroll. ✅ The `IsTouchUI()` replacement (EEex-Android ADR-0003) enables edge scroll and hover on IWD 2.7.3.2. ✅ The Android arrow, the right-button drag and the left selection box were fixed in EEex-Android (ADR-0004; needs a Java edit in the patcher). ❓ PST confirmed on the same tablet; BG/BG2/SoD untested. ⬜ Loader-side support for hooks on functions shorter than 16 bytes (veneer near the target).
+   hard-wired to 1 in both builds and gates world hover/edge-scroll. ✅ The `IsTouchUI()` replacement (EEex-Android ADR-0003) enables edge scroll and hover on IWD 2.7.3.2. ✅ The Android arrow, the right-button drag and the left selection box were fixed in EEex-Android (ADR-0004; needs a Java edit in the patcher). ❓ PST confirmed on the same tablet; BG/BG2/SoD untested. 🚧 Loader-side support for hooks on functions shorter than 16 bytes ([ADR-0007](docs/adr/0007-short-function-veneer.md)): ✅ implemented, host- and qemu-tested, ✅ device-tested on one tablet (IWD 2.7.3.2 and PST 3.2.2.0; ADR-0007 facts 6-16); ❓ BG/BG2/SoD and other devices. EEex-Android drops its copy once it pins a loader release containing this.
 
 ## Milestone 2 - hooks
 

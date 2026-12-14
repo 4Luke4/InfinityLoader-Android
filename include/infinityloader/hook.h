@@ -52,7 +52,9 @@ struct HookRequest {
     /// Size in bytes of the target function (an ELF symbol's `st_size`, which
     /// `resolve_symbol` reports). Backends need it to prove that the bytes they
     /// overwrite belong to the function and that no branch lands inside them.
-    /// 0 means "unknown" and makes size-aware backends refuse the hook.
+    /// 0 means "unknown" and makes size-aware backends refuse the hook. On AArch64 a target of
+    /// 4..15 bytes is still hookable even if `replacement` is out of reach of a 4-byte branch:
+    /// the backend then places a veneer page near the target (ADR-0007).
     std::size_t target_size = 0;
     /// Function to run instead. It must have exactly the target's signature and
     /// calling convention.

@@ -17,6 +17,8 @@
 //   makes the target's page temporarily non-executable (read+write only, see the backend).
 //   If our own test code lived on that page, the CPU would fault while patching.
 //
+//   Short targets (8 and 12 bytes) with an out-of-reach replacement exercise the veneer path.
+//
 //   Test hooks use the replacement `repl_*`, which calls the original through the trampoline
 //   and adds 7. Two replacement placements are used:
 //     * "near": the real function, inside +-128 MiB -> a 4-byte `b` entry patch (1 stolen insn);
@@ -25,6 +27,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -33,6 +36,7 @@
 #include "infinityloader/arm64_insn.h"
 #include "infinityloader/hook.h"
 #include "infinityloader/loader.h"
+#include "infinityloader/proc_maps.h"
 
 // ---- Assembly targets ------------------------------------------------------------------
 // IL_FN_BEGIN/IL_FN_END bracket one function: own section, 64 KiB aligned, an exported
@@ -98,6 +102,15 @@ asm(IL_FN_BEGIN(il_t_bti) ".inst 0xd503245f\n"
 asm(IL_FN_BEGIN(il_t_tiny) "mov x0, #3\n"
     "ret\n" IL_FN_END(il_t_tiny));
 
+// short12: 12 bytes - the size of the real `onNativeMouse` that motivated veneers.
+asm(IL_FN_BEGIN(il_t_short12) "mov x0, #5\n"
+    "nop\n"
+    "ret\n" IL_FN_END(il_t_short12));
+
+// short_x16: 8 bytes whose FIRST instruction writes x16 (the engine's scratch register): refused.
+asm(IL_FN_BEGIN(il_t_short_x16) "mov x16, x0\n"
+    "ret\n" IL_FN_END(il_t_short_x16));
+
 // scratch_early: its FIRST instruction writes x16, which the trampoline would clobber.
 asm(IL_FN_BEGIN(il_t_scratch_early) "mov x16, x0\n"
     "add x1, x1, #1\n"
@@ -127,6 +140,10 @@ long il_t_badbranch(long);
 long il_t_exclusive(long);
 long il_t_bti(long);
 long il_t_tiny(long);
+long il_t_short12(long);
+long il_t_short_x16(long);
+extern const char il_t_short12_end[];
+extern const char il_t_short_x16_end[];
 extern const char il_t_pcrel_near_end[];
 extern const char il_t_pcrel_far_end[];
 extern const char il_t_pcrel_dup_end[];
@@ -200,6 +217,44 @@ std::uint32_t first_word(const void* function) {
     std::uint32_t w;
     std::memcpy(&w, function, sizeof w);
     return w;
+}
+
+/// Where the `b` at `at` goes (its imm26 field is a signed word offset from its own address).
+std::uintptr_t branch_destination(const void* at) {
+    const std::uint32_t word = first_word(at);
+    CHECK((word & 0xFC000000) == 0x14000000);  // really an unconditional `b`
+    std::int64_t offset = static_cast<std::int64_t>(word & 0x03FFFFFF);
+    if (offset & 0x02000000) offset -= 0x04000000;  // sign-extend the 26-bit field
+    return static_cast<std::uintptr_t>(
+        static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(at)) + offset * 4);
+}
+
+/// Total bytes of address space currently mapped (to prove a refused hook leaks no page).
+std::size_t total_mapped_bytes() {
+    std::size_t total = 0;
+    CHECK(il::read_self_mappings(
+              [](void* ctx, const il::Mapping& m) {
+                  *static_cast<std::size_t*>(ctx) += m.end - m.start;
+                  return true;
+              },
+              &total) == il::Status::Ok);
+    return total;
+}
+
+/// Protection of the mapping that contains `address`, or -1.
+int protection_at(std::uintptr_t address) {
+    struct Probe {
+        std::uintptr_t address;
+        int prot;
+    } probe{address, -1};
+    CHECK(il::read_self_mappings(
+              [](void* ctx, const il::Mapping& m) {
+                  auto* p = static_cast<Probe*>(ctx);
+                  if (p->address >= m.start && p->address < m.end) p->prot = m.prot;
+                  return true;
+              },
+              &probe) == il::Status::Ok);
+    return probe.prot;
 }
 
 void test_near_hook_with_pc_relative_prologue() {
@@ -285,12 +340,14 @@ void test_refusals() {
               request("misaligned", reinterpret_cast<char*>(dup) + 2, 64, far_thunk, &g_orig_misc),
               &h) == il::Status::InvalidArgument);
 
-    // 16-byte patch on an 8-byte function.
+    // A function smaller than ONE instruction word cannot be patched at all, whatever the reach.
     auto* tiny = reinterpret_cast<void*>(&il_t_tiny);
     const std::size_t tiny_size = size_of(tiny, il_t_tiny_end);
     CHECK(tiny_size == 8);
-    CHECK(il::install_hook(request("tiny_far", tiny, tiny_size, far_thunk, &g_orig_misc), &h) ==
+    CHECK(il::install_hook(request("size3", tiny, 3, far_thunk, &g_orig_misc), &h) ==
           il::Status::InvalidArgument);
+    // (An 8-byte function with an out-of-reach replacement is NOT refused any more: it gets a
+    // veneer, see test_short_functions_get_a_veneer.)
 
     // A branch landing inside the 16 overwritten bytes.
     auto* bad = reinterpret_cast<void*>(&il_t_badbranch);
@@ -336,10 +393,13 @@ void test_refusals() {
     CHECK(il::remove_hook(h) == il::Status::Ok);
     CHECK(il_t_badbranch(0) == 1);
 
-    // The tiny function accepts a 4-byte patch.
+    // The tiny function accepts a 4-byte patch. COMPATIBILITY PIN: EEex-Android builds its own
+    // in-reach veneer and passes it as the replacement, so an in-reach replacement must be
+    // branched to DIRECTLY - the loader must not stack a second veneer on top of it.
     CHECK(il::install_hook(request("tiny_near", tiny, tiny_size,
                                    reinterpret_cast<void*>(&repl_misc), &g_orig_misc),
                            &h) == il::Status::Ok);
+    CHECK(branch_destination(tiny) == reinterpret_cast<std::uintptr_t>(&repl_misc));
     CHECK(il_t_tiny(0) == 3 + kAdded);
     CHECK(il::remove_hook(h) == il::Status::Ok);
     CHECK(il_t_tiny(0) == 3);
@@ -347,6 +407,106 @@ void test_refusals() {
     CHECK(il::remove_hook(0) == il::Status::InvalidArgument);
     CHECK(il::remove_hook(100000) == il::Status::InvalidArgument);
     munmap(far_thunk, static_cast<std::size_t>(sysconf(_SC_PAGESIZE)));
+}
+
+// A target shorter than 16 bytes with an out-of-reach replacement: the loader maps a veneer.
+void test_short_functions_get_a_veneer() {
+    struct Case {
+        const char* name;
+        Fn function;
+        const char* end;
+        long expected;
+    };
+    const Case cases[] = {{"tiny8_veneer", &il_t_tiny, il_t_tiny_end, 3},
+                          {"short12_veneer", &il_t_short12, il_t_short12_end, 5}};
+    for (const Case& c : cases) {
+        auto* target = reinterpret_cast<void*>(c.function);
+        const std::size_t size = size_of(target, c.end);
+        CHECK(size < 16);
+        void* thunk = make_far_thunk(target, reinterpret_cast<void*>(&repl_misc));
+        CHECK(thunk != nullptr);
+        if (thunk == nullptr) return;
+        std::uint8_t before[16];
+        std::memcpy(before, target, sizeof before);
+
+        il::HookHandle h = 0;
+        CHECK(il::install_hook(request(c.name, target, size, thunk, &g_orig_misc), &h) ==
+              il::Status::Ok);
+        CHECK(h != 0);
+
+        // The entry patch is a 4-byte `b` to a page near the target - NOT to the far thunk ...
+        const std::uintptr_t veneer = branch_destination(target);
+        CHECK(veneer != reinterpret_cast<std::uintptr_t>(thunk));
+        const std::int64_t offset =
+            static_cast<std::int64_t>(veneer) -
+            static_cast<std::int64_t>(reinterpret_cast<std::uintptr_t>(target));
+        CHECK(offset > -(std::int64_t{1} << 27) && offset < (std::int64_t{1} << 27));
+        // ... and that page holds exactly `ldr x16,#8; br x16; .quad <thunk>`, read+execute only.
+        std::uint32_t expected_words[a64::kAbsoluteJumpWords];
+        a64::encode_absolute_jump(reinterpret_cast<std::uintptr_t>(thunk), expected_words);
+        CHECK(std::memcmp(reinterpret_cast<const void*>(veneer), expected_words,
+                          sizeof expected_words) == 0);
+        CHECK(protection_at(veneer) == (PROT_READ | PROT_EXEC));
+
+        // Behaviour: target -> b -> veneer -> thunk -> repl_misc -> trampoline -> original.
+        CHECK(c.function(0) == c.expected + kAdded);
+        CHECK(il::remove_hook(h) == il::Status::Ok);
+        CHECK(std::memcmp(target, before, sizeof before) == 0);  // bytes restored exactly
+        CHECK(c.function(0) == c.expected);
+        // The veneer page outlives the hook (a thread could still be inside it).
+        CHECK(protection_at(veneer) == (PROT_READ | PROT_EXEC));
+        munmap(thunk, static_cast<std::size_t>(sysconf(_SC_PAGESIZE)));
+    }
+}
+
+// The veneer code relies on MAP_FIXED_NOREPLACE refusing an occupied address. Prove the kernel (or
+// qemu-user) really does, instead of inferring it from a page landing where it was asked to.
+void test_map_fixed_noreplace_refuses_occupied_addresses() {
+    const std::size_t ps = static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
+    void* first = mmap(nullptr, ps, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    CHECK(first != MAP_FAILED);
+    if (first == MAP_FAILED) return;
+    void* second = mmap(first, ps, PROT_READ | PROT_WRITE,
+                        MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    CHECK(second == MAP_FAILED);  // a kernel that ignored the flag would return another address
+    if (second == MAP_FAILED) {
+        CHECK(errno == EEXIST);
+    } else {
+        munmap(second, ps);
+    }
+    munmap(first, ps);
+}
+
+// A veneer that was created but whose hook is then refused must be unmapped again.
+void test_refused_hooks_leak_no_veneer_page() {
+    auto* tiny = reinterpret_cast<void*>(&il_t_tiny);
+    const std::size_t size = size_of(tiny, il_t_tiny_end);
+    void* thunk = make_far_thunk(tiny, reinterpret_cast<void*>(&repl_misc));
+    CHECK(thunk != nullptr);
+    if (thunk == nullptr) return;
+
+    il::HookHandle first = 0;
+    CHECK(il::install_hook(request("leak_first", tiny, size, thunk, &g_orig_misc), &first) ==
+          il::Status::Ok);
+    // The second hook overlaps the first. That is only discovered after the veneer was built.
+    void* dummy = nullptr;
+    il::HookHandle second = 0;
+    const std::size_t mapped_before = total_mapped_bytes();
+    CHECK(il::install_hook(request("leak_second", tiny, size, thunk, &dummy), &second) ==
+          il::Status::InvalidArgument);
+    CHECK(second == 0);
+    CHECK(total_mapped_bytes() == mapped_before);
+    CHECK(il::remove_hook(first) == il::Status::Ok);
+
+    // A short function whose first instruction writes x16 is refused during validation, before
+    // any page is mapped (and it must not be reported as a veneer problem).
+    auto* x16 = reinterpret_cast<void*>(&il_t_short_x16);
+    const std::size_t mapped_x16 = total_mapped_bytes();
+    CHECK(
+        il::install_hook(request("short_x16", x16, size_of(x16, il_t_short_x16_end), thunk, &dummy),
+                         &second) == il::Status::Unsupported);
+    CHECK(total_mapped_bytes() == mapped_x16);
+    munmap(thunk, static_cast<std::size_t>(sysconf(_SC_PAGESIZE)));
 }
 
 // The same hook, installed through the C ABI service table that clients (EEex-Android) use.
@@ -377,6 +537,9 @@ int main() {
     test_near_hook_with_pc_relative_prologue();
     test_far_hook_relocates_adr_ldr_and_cbz();
     test_refusals();
+    test_map_fixed_noreplace_refuses_occupied_addresses();
+    test_short_functions_get_a_veneer();
+    test_refused_hooks_leak_no_veneer_page();
     test_install_through_c_abi();
     return TEST_MAIN_RETURN();
 }

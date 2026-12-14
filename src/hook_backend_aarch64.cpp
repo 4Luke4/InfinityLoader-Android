@@ -9,6 +9,12 @@
 //   2. PLAN THE PATCH. If the replacement is within +-128 MiB of the target a single
 //      `b replacement` (4 bytes) suffices; otherwise `ldr x16,#8; br x16; .quad replacement`
 //      (16 bytes). Only x16 (IP0) is touched - dead at a function's entry by AAPCS64.
+//      A function shorter than the 16-byte form (an 8-byte `CChitin::IsTouchUI`, say) can only take
+//      the 4-byte one; if the replacement is then out of reach the loader inserts a VENEER: a
+//      16-byte absolute jump in a page it maps within reach of the target, and the `b` goes to the
+//      veneer (veneer_placement.h, docs/adr/0007-short-function-veneer.md). Step (3) and the x16
+//      check then run against the 4-byte patch, and the veneer page is only created once they have
+//      passed.
 //   3. PROVE IT IS SAFE TO OVERWRITE. Scan the whole function body: no direct branch may land
 //      *inside* the bytes we are about to overwrite (except at their very first byte), and no
 //      ADR/LDR-literal may refer to them. The classic way inline hooks crash is a loop whose
@@ -62,6 +68,7 @@
 #include "infinityloader/arm64_insn.h"
 #include "infinityloader/log.h"
 #include "infinityloader/page_protection.h"
+#include "infinityloader/veneer_page.h"
 
 namespace il::backend {
 
@@ -85,6 +92,7 @@ struct Entry {
     std::uint8_t saved[kMaxPatchBytes] = {};  // original bytes of the target
     std::uint8_t patch[kMaxPatchBytes] = {};  // what we wrote, to detect foreign modification
     void* trampoline = nullptr;               // intentionally never unmapped (see remove())
+    void* veneer = nullptr;                   // null unless the entry patch jumps via a veneer page
 };
 
 Entry g_hooks[kMaxHooks];
@@ -245,6 +253,34 @@ Status patch_code(std::uintptr_t address, const std::uint8_t* bytes, std::size_t
     return result;
 }
 
+/// A mapped page that is unmapped again when it goes out of scope, unless release()d. The veneer
+/// is created in the middle of install(), which has many early returns; this guarantees that none
+/// of them leaks an executable page that nothing points to.
+class OwnedPage {
+public:
+    OwnedPage() = default;
+    OwnedPage(const OwnedPage&) = delete;
+    OwnedPage& operator=(const OwnedPage&) = delete;
+    ~OwnedPage() {
+        if (address_ != nullptr) munmap(address_, size_);
+    }
+    void reset(void* address, std::size_t size) noexcept {
+        address_ = address;
+        size_ = size;
+    }
+    void* get() const noexcept { return address_; }
+    /// Give up ownership: the page stays mapped (it is now referenced by patched game code).
+    void* release() noexcept {
+        void* address = address_;
+        address_ = nullptr;
+        return address;
+    }
+
+private:
+    void* address_ = nullptr;
+    std::size_t size_ = 0;
+};
+
 /// Why a candidate function cannot be hooked safely; evaluated over the whole body.
 Status check_function_body(std::uintptr_t target, std::size_t size, std::size_t patch_bytes,
                            const char* name) noexcept {
@@ -287,6 +323,15 @@ Status install(const HookRequest& request, HookHandle* handle) noexcept {
     std::size_t patch_count = 0;
     Status st = a64::encode_entry_patch(target, replacement, patch_words, &patch_count);
     if (st != Status::Ok) return st;
+
+    // (2b) A target too short for the 16-byte form can only take the 4-byte `b`. If the replacement
+    // is out of its reach, the entry patch will jump to a veneer placed near the target instead
+    // (created below, after validation). From here on the patch is therefore ONE word long: the
+    // checks (1), (3) and the x16 scan must judge the bytes that will really be overwritten.
+    const bool needs_veneer = patch_count == a64::kAbsoluteJumpWords &&
+                              request.target_size >= a64::kInsnBytes &&
+                              request.target_size < kMaxPatchBytes;
+    if (needs_veneer) patch_count = 1;
     const std::size_t patch_bytes = patch_count * a64::kInsnBytes;
 
     // (1) validate.
@@ -319,6 +364,25 @@ Status install(const HookRequest& request, HookHandle* handle) noexcept {
                 request.name, i, original_words[i]);
             return Status::Unsupported;
         }
+    }
+
+    // (2c) Create the veneer now that the hook is known to be installable, and aim the patch at
+    // it. `veneer` unmaps the page on every early return below until the patch is live.
+    OwnedPage veneer;
+    if (needs_veneer) {
+        void* veneer_page = nullptr;
+        st = create_veneer_page(target, replacement, request.name, &veneer_page);
+        if (st != Status::Ok) return st;
+        veneer.reset(veneer_page, page_size());
+        st = a64::encode_b(target, reinterpret_cast<std::uintptr_t>(veneer_page), &patch_words[0]);
+        if (st != Status::Ok) {  // cannot happen: the Placer keeps pages within 112 MiB
+            IL_LOGE("hook '%s': the veneer at %p is not reachable by a 4-byte branch", request.name,
+                    veneer_page);
+            return Status::Unsupported;
+        }
+        IL_LOGI(
+            "hook '%s': target is only %zu bytes and the replacement is out of reach: veneer at %p",
+            request.name, request.target_size, veneer_page);
     }
 
     // (4) build the trampoline in a local buffer first.
@@ -400,11 +464,12 @@ Status install(const HookRequest& request, HookHandle* handle) noexcept {
     entry.target = target;
     entry.patch_bytes = patch_bytes;
     entry.trampoline = page;
+    entry.veneer = veneer.release();  // the patched target now points at it: keep it mapped
 
     *request.original = page;
     *handle = static_cast<HookHandle>(slot + 1);
-    IL_LOGI("hook '%s' installed at %p (%zu-byte patch, trampoline %p)", request.name,
-            request.target, patch_bytes, page);
+    IL_LOGI("hook '%s' installed at %p (%zu-byte patch, trampoline %p%s)", request.name,
+            request.target, patch_bytes, page, entry.veneer != nullptr ? ", via veneer" : "");
     return Status::Ok;
 }
 
@@ -423,8 +488,9 @@ Status remove(HookHandle handle) noexcept {
     }
     const Status st = patch_code(entry.target, entry.saved, entry.patch_bytes);
     if (st != Status::Ok) return st;
-    // The trampoline page is deliberately NOT unmapped: another thread may still be running
-    // inside it (it holds only relocated original code and a jump back, so it stays correct).
+    // The trampoline page (and a veneer page, if there is one) is deliberately NOT unmapped:
+    // another thread may still be running inside it. A trampoline holds only relocated original
+    // code and a jump back, a veneer only a jump to the replacement, so both stay correct.
     entry = Entry{};
     return Status::Ok;
 }

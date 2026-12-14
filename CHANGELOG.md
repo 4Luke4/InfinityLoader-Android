@@ -10,6 +10,10 @@ they drift). While the version is `0.y.z` the public API is not stable.
 
 ## [Unreleased]
 
+### Added
+
+- **hook:** functions shorter than 16 bytes can always be hooked on AArch64: when the replacement is out of reach of a 4-byte branch the loader maps a veneer page near the target ([ADR-0007](docs/adr/0007-short-function-veneer.md)); no C ABI change
+
 ## [0.1.0-alpha.3] - 2026-12-13
 
 ### Changed
