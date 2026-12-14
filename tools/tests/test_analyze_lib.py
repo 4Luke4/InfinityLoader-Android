@@ -260,5 +260,84 @@ class SymbolsTests(unittest.TestCase):
         self.assertIn("--demangle", argv)
 
 
+class DumpTests(unittest.TestCase):
+    """`dump` must show exact bytes, also where `strings` cannot (no NUL in front of the text)."""
+
+    # 0x41 0x42 is NOT a NUL, so `strings` would extend the "C string" backwards over binary data and
+    # drop it; `dump` has no such rule.  The double is 502.0 = 0x407F600000000000 (little endian below).
+    TEXT = b"$Lua 5.2\x00"
+    RODATA = b"\xff\xfe" + TEXT + struct.pack("<d", 502.0)
+    TEXT_ADDR_ = RODATA_ADDR + 2
+    DOUBLE_ADDR = RODATA_ADDR + 2 + len(TEXT)
+
+    def run_dump(self, **kw):
+        from argparse import Namespace
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        elf = al.parse_elf(build_elf([NOP], self.RODATA))
+        args = Namespace(**{"symbol": None, "address": None, "length": None, "double": False, **kw})
+        out = StringIO()
+        with redirect_stdout(out):
+            rc = al.cmd_dump(None, elf, args)
+        return rc, out.getvalue()
+
+    def test_format_dump_hex_and_ascii_columns(self):
+        (line,) = al.format_dump(b"Lua\x00\x7f", 0x10)
+        self.assertEqual(line, "0x00000010  4c 75 61 00 7f" + " " * 33 + "  |Lua..|")
+
+    def test_format_dump_wraps_at_16_bytes_with_advancing_address(self):
+        lines = al.format_dump(bytes(range(0x41, 0x41 + 20)), 0x100)
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(lines[1].startswith("0x00000110  51 52 53 54"))
+
+    def test_dump_address_shows_text_that_strings_misses(self):
+        rx = re.compile(rb"Lua 5\.2")
+        elf = al.parse_elf(build_elf([NOP], self.RODATA))
+        self.assertEqual(list(al.find_strings(elf, rx)), [])  # the premise: strings cannot see it
+        rc, out = self.run_dump(address=hex(self.TEXT_ADDR_), length=len(self.TEXT))
+        self.assertEqual(rc, 0)
+        self.assertIn("|$Lua 5.2.|", out)
+
+    def test_dump_double_decodes_little_endian(self):
+        from argparse import Namespace
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        elf = al.parse_elf(build_elf([NOP], self.RODATA))
+        args = Namespace(symbol=None, address=hex(self.DOUBLE_ADDR), length=8, double=True)
+        out = StringIO()
+        with redirect_stdout(out):
+            al.cmd_dump(None, elf, args)
+        self.assertIn("double: 502.0", out.getvalue())
+
+    def test_dump_symbol_uses_dynsym_address_and_size(self):
+        line = f"   7: {self.TEXT_ADDR_:016x}   {len(self.TEXT)} OBJECT  GLOBAL DEFAULT    12 lua_ident"
+        with unittest.mock.patch.object(al, "run_tool", lambda *_: line):
+            self.assertEqual(al.find_dynsym(None, "lua_ident"), (self.TEXT_ADDR_, len(self.TEXT)))
+            with self.assertRaises(al.AnalysisError) as ctx:
+                al.find_dynsym(None, "lua_iden")  # exact match only, never a prefix
+        self.assertIn("lua_iden", str(ctx.exception))
+
+    def test_dump_rejects_unmapped_address_with_a_clear_reason(self):
+        with self.assertRaises(al.AnalysisError) as ctx:
+            self.run_dump(address="0x9000")
+        self.assertIn("not file-backed", str(ctx.exception))
+
+    def test_dump_rejects_range_past_segment_end(self):
+        with self.assertRaises(al.AnalysisError) as ctx:
+            self.run_dump(address=hex(self.DOUBLE_ADDR), length=64)
+        self.assertIn("past the end", str(ctx.exception))
+
+    def test_double_requires_eight_bytes(self):
+        from argparse import Namespace
+
+        elf = al.parse_elf(build_elf([NOP], self.RODATA))
+        args = Namespace(symbol=None, address=hex(self.DOUBLE_ADDR), length=4, double=True)
+        with self.assertRaises(al.AnalysisError) as ctx:
+            al.cmd_dump(None, elf, args)
+        self.assertIn("exactly 8 bytes", str(ctx.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

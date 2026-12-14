@@ -4,7 +4,7 @@
 Why this tool exists
 --------------------
 ADR-0001 forbids guessing: every hook target must be backed by evidence that anybody can
-reproduce.  This script is that reproducible evidence generator.  It answers four questions
+reproduce.  This script is that reproducible evidence generator.  It answers these questions
 about a native library *without ever writing the library (or any game data) to disk*:
 
 ``symbols``  which exported (``.dynsym``) functions match a regular expression?  (tier-1 targets)
@@ -12,6 +12,7 @@ about a native library *without ever writing the library (or any game data) to d
 ``xrefs``    which AArch64 instructions *reference* a given address or string?
 ``relocs``   which dynamic relocations (GOT slots, pointer tables) match a regular expression?
 ``disasm``   what does a given function / address range look like?  (delegates to ``llvm-objdump``)
+``dump``     what are the raw bytes of a data object / address range?  (64-bit ABIs; see below)
 
 Privacy / legal design
 ----------------------
@@ -442,6 +443,77 @@ def cmd_strings(elf: Elf, args: argparse.Namespace) -> int:
     return 0 if shown else 1
 
 
+# Bytes shown per output line of ``dump`` (the classic ``hexdump -C`` width).
+DUMP_WIDTH = 16
+# Default number of bytes printed for ``dump --address`` when ``--length`` is omitted.
+DUMP_DEFAULT_LENGTH = 64
+
+
+def format_dump(data: bytes, vaddr: int) -> list[str]:
+    """Format ``data`` (which starts at virtual address ``vaddr``) like ``hexdump -C``.
+
+    Each line is ``<address>  <hex bytes>  |<ASCII>|``; non-printable bytes are shown as ``.`` in
+    the ASCII column.  Showing both views is what lets a reader verify, byte for byte, a claim such as
+    "this object holds the text ``$LuaVersion: Lua 5.2.4 ...``" without trusting the tool's reading.
+    """
+    lines = []
+    for i in range(0, len(data), DUMP_WIDTH):
+        chunk = data[i : i + DUMP_WIDTH]
+        hexes = " ".join(f"{b:02x}" for b in chunk)
+        text = "".join(chr(b) if 0x20 <= b < 0x7F else "." for b in chunk)
+        lines.append(f"{vaddr + i:#010x}  {hexes:<{DUMP_WIDTH * 3 - 1}}  |{text}|")
+    return lines
+
+
+def find_dynsym(lib: MemfdFile, name: str) -> tuple[int, int]:
+    """Return ``(value, size)`` of the exported symbol called exactly ``name`` (mangled spelling).
+
+    ``value`` is a virtual address, ``size`` the symbol's ``st_size`` in bytes.  This is how ``dump``
+    turns ``--symbol lua_ident`` into an address range: the dynamic symbol table says where the object
+    starts and how long it is, so no address has to be typed (or guessed) by hand.
+    """
+    out = run_tool("llvm-readelf", ["--dyn-syms", "-W"], lib)
+    for line in out.splitlines():
+        # `Num: Value Size Type Bind Vis Ndx Name` - same layout that cmd_symbols parses.
+        parts = line.split(None, 7)
+        if len(parts) == 8 and parts[7] == name:
+            return int(parts[1], 16), int(parts[2])
+    raise AnalysisError(f"no exported symbol named exactly {name!r} (try `symbols` to list candidates)")
+
+
+def cmd_dump(lib: MemfdFile, elf: Elf, args: argparse.Namespace) -> int:
+    """Print the file-backed bytes at an exported symbol or at an address.
+
+    Why this exists: ``strings`` only reports a run of bytes that is delimited by NULs on *both*
+    sides, so a constant that directly follows other data (such as the ``lua_ident`` text, ADR-0008)
+    is invisible to it, and a numeric constant (such as the value ``lua_version`` returns) is not text
+    at all.  ``--double`` additionally decodes 8 bytes as a little-endian IEEE-754 double.
+    """
+    if args.symbol:
+        vaddr, size = find_dynsym(lib, args.symbol)
+        length = args.length if args.length is not None else size
+    else:
+        vaddr = int(args.address, 0)
+        length = args.length if args.length is not None else DUMP_DEFAULT_LENGTH
+    if length <= 0:
+        raise AnalysisError(f"nothing to dump: length is {length} (the symbol has no size; pass --length)")
+    offset = elf.vaddr_to_offset(vaddr)
+    if offset is None:
+        raise AnalysisError(
+            f"{vaddr:#x} is not file-backed (outside every PT_LOAD file range, e.g. .bss): there are no bytes to show"
+        )
+    if elf.vaddr_to_offset(vaddr + length - 1) != offset + length - 1:
+        raise AnalysisError(f"{length} bytes at {vaddr:#x} run past the end of the file-backed segment")
+    if args.double and length != 8:
+        # Checked before printing anything so a bad invocation produces an error and no partial output.
+        raise AnalysisError("--double needs exactly 8 bytes (pass --length 8 or a symbol of size 8)")
+    raw = elf.data[offset : offset + length]
+    print("\n".join(format_dump(raw, vaddr)))
+    if args.double:
+        print(f"as little-endian IEEE-754 double: {struct.unpack('<d', raw)[0]!r}")
+    return 0
+
+
 def cmd_xrefs(elf: Elf, args: argparse.Namespace) -> int:
     if elf.machine != EM_AARCH64:
         raise AnalysisError("xrefs decodes AArch64 only; pass --abi arm64-v8a")
@@ -536,6 +608,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("regex")
     p.add_argument("--exact", action="store_true", help="treat REGEX as a literal and require a whole C string")
 
+    p = sub.add_parser("dump", help="hex+ASCII dump of an exported object or address range (64-bit ABIs only)")
+    grp = p.add_mutually_exclusive_group(required=True)
+    grp.add_argument("--symbol", help="exact (mangled) exported symbol name; defaults to its whole st_size")
+    grp.add_argument("--address", help="virtual address (e.g. 0x3c7652)")
+    p.add_argument("--length", type=int, help=f"bytes to show (default: symbol size, else {DUMP_DEFAULT_LENGTH})")
+    p.add_argument("--double", action="store_true", help="also decode the 8 bytes as a little-endian double")
+
     p = sub.add_parser("xrefs", help="find AArch64 ADRP+ADD/ADR references to a string or address")
     grp = p.add_mutually_exclusive_group(required=True)
     grp.add_argument("--string", help="exact C string whose address to look for")
@@ -571,6 +650,8 @@ def main(argv: list[str] | None = None) -> int:
             if args.cmd == "relocs":
                 return cmd_relocs(lib, args)
             elf = parse_elf(data)
+            if args.cmd == "dump":
+                return cmd_dump(lib, elf, args)
             return cmd_strings(elf, args) if args.cmd == "strings" else cmd_xrefs(elf, args)
     except AnalysisError as exc:
         print(
