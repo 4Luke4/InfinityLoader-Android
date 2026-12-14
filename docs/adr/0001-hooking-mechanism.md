@@ -83,9 +83,9 @@ once hook targets are chosen; the count of exports does not say which specific f
 ### 4. Lua: reuse the engine's own Lua
 
 The 139 exported `lua_*`/`luaL_*` symbols mean the engine's VM can be driven through its own C API,
-avoiding a second embedded Lua and the cost of marshalling between two VMs. *Pending:* identify the
-Lua version/ABI from the exported symbol set and `lua_version`, and confirm that the API EEex-style
-scripts rely on is complete in each game version.
+avoiding a second embedded Lua and the cost of marshalling between two VMs. *Update:* the version was
+identified as Lua 5.2.4 and the bridge's minimum API is exported in every build, see
+[ADR-0008](0008-engine-embedded-lua.md), including a run-time check on one device.
 
 ## Consequences
 
