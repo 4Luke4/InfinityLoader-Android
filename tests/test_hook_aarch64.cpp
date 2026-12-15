@@ -509,6 +509,76 @@ void test_refused_hooks_leak_no_veneer_page() {
     munmap(thunk, static_cast<std::size_t>(sysconf(_SC_PAGESIZE)));
 }
 
+// A second hook on a function that is already hooked (two modules wanting the same engine
+// function). InfinityLoader-Android ADR-0010 fact 6: the loader must refuse it, leave the first
+// hook working and leak nothing. The REFUSAL PATH DIFFERS by the first hook's patch form:
+//   * near `b` (4 bytes): the new hook's stolen instruction is the first hook's `b`; it is not
+//     rejected earlier, so the lock-protected overlap check refuses it (InvalidArgument);
+//   * absolute jump (16 bytes): the first instruction is now `ldr x16, ...`, which the scratch
+//     register scan rejects first (Unsupported).
+// Both are asserted here so the documented behaviour is the tested one.
+void test_second_hook_on_a_hooked_function_is_refused() {
+    struct Case {
+        const char* name;
+        Fn function;
+        const char* end;
+        bool first_far;
+        bool second_far;
+    };
+    // pcrel_dup is hooked and unhooked by the earlier refusal tests; each case below installs the
+    // first hook itself and removes it again, so the order of the cases does not matter.
+    const Case cases[] = {{"near-then-near", &il_t_pcrel_near, il_t_pcrel_near_end, false, false},
+                          {"near-then-far", &il_t_pcrel_near, il_t_pcrel_near_end, false, true},
+                          {"far-then-near", &il_t_pcrel_far, il_t_pcrel_far_end, true, false},
+                          {"far-then-far", &il_t_pcrel_far, il_t_pcrel_far_end, true, true}};
+    for (const Case& c : cases) {
+        auto* target = reinterpret_cast<void*>(c.function);
+        const std::size_t size = size_of(target, c.end);
+        std::uint8_t before[16];
+        std::memcpy(before, target, sizeof before);
+        void* far_first = make_far_thunk(target, reinterpret_cast<void*>(&repl_near));
+        void* far_second = make_far_thunk(target, reinterpret_cast<void*>(&repl_misc));
+        CHECK(far_first != nullptr && far_second != nullptr);
+        if (far_first == nullptr || far_second == nullptr) return;
+
+        void* orig_first = nullptr;
+        il::HookHandle first = 0;
+        // Near replacement: the real function (within +-128 MiB). Far: the thunk.
+        void* first_replacement = c.first_far ? far_first : reinterpret_cast<void*>(&repl_near);
+        g_orig_near = nullptr;
+        CHECK(il::install_hook(request(c.name, target, size, first_replacement, &g_orig_near),
+                               &first) == il::Status::Ok);
+        orig_first = g_orig_near;
+        std::uint8_t patched[16];
+        std::memcpy(patched, target, sizeof patched);
+        const bool first_is_branch = (first_word(target) & 0xFC000000) == 0x14000000;
+        CHECK(first_is_branch == !c.first_far);  // the form the case name promises
+
+        // The second hook: refused, with the status of the form the FIRST hook left behind.
+        void* second_replacement = c.second_far ? far_second : reinterpret_cast<void*>(&repl_misc);
+        void* dummy = nullptr;
+        il::HookHandle second = 0;
+        const std::size_t mapped_before = total_mapped_bytes();
+        const il::Status status =
+            il::install_hook(request("second", target, size, second_replacement, &dummy), &second);
+        std::fprintf(stderr, "second hook on %s: status %d\n", c.name, static_cast<int>(status));
+        CHECK(status == (c.first_far ? il::Status::Unsupported : il::Status::InvalidArgument));
+        CHECK(second == 0);
+        CHECK(dummy == nullptr);                                   // no trampoline was handed out
+        CHECK(total_mapped_bytes() == mapped_before);              // and no page leaked
+        CHECK(std::memcmp(target, patched, sizeof patched) == 0);  // first patch untouched
+
+        // The first hook still works, and removing it restores the original bytes.
+        CHECK(g_orig_near == orig_first);
+        CHECK(c.function(5) == 5 + 0x2000 + kAdded);
+        CHECK(il::remove_hook(first) == il::Status::Ok);
+        CHECK(std::memcmp(target, before, sizeof before) == 0);
+        CHECK(c.function(5) == 5 + 0x2000);
+        munmap(far_first, static_cast<std::size_t>(sysconf(_SC_PAGESIZE)));
+        munmap(far_second, static_cast<std::size_t>(sysconf(_SC_PAGESIZE)));
+    }
+}
+
 // The same hook, installed through the C ABI service table that clients (EEex-Android) use.
 void test_install_through_c_abi() {
     CHECK(il_register_module("hook_test_client", [](const il_host_info* host) -> int32_t {
@@ -540,6 +610,7 @@ int main() {
     test_map_fixed_noreplace_refuses_occupied_addresses();
     test_short_functions_get_a_veneer();
     test_refused_hooks_leak_no_veneer_page();
+    test_second_hook_on_a_hooked_function_is_refused();
     test_install_through_c_abi();
     return TEST_MAIN_RETURN();
 }
