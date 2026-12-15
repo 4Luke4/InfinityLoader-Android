@@ -4,6 +4,7 @@
 // See elf_symbols.h for the big picture.
 #include "infinityloader/elf_symbols.h"
 
+#include <cstddef>
 #include <cstring>
 
 namespace il {
@@ -45,8 +46,15 @@ std::size_t count_from_gnu_hash(const std::uint32_t* hash) noexcept {
     const std::uint32_t symoffset = hash[1];
     const std::uint32_t bloom_size = hash[2];
 
-    const auto* bloom = reinterpret_cast<const ElfW(Addr)*>(hash + 4);
-    const auto* buckets = reinterpret_cast<const std::uint32_t*>(bloom + bloom_size);
+    // The bloom filter is `bloom_size` words of ElfW(Addr) (8 bytes on 64-bit, 4 on 32-bit)
+    // and the 32-bit bucket array starts right after it. Express the filter's length in
+    // 32-bit words and step over it with ONE pointer type; converting an ElfW(Addr)*
+    // result back to std::uint32_t* is what CodeQL flags (cpp/suspicious-pointer-scaling),
+    // and so is adding a sizeof() to a pointer (cpp/suspicious-add-sizeof).
+    constexpr std::size_t kWordsPerBloomEntry = sizeof(ElfW(Addr)) / sizeof(std::uint32_t);
+    const std::uint32_t* bloom_start = hash + 4;
+    const std::uint32_t* buckets =
+        bloom_start + static_cast<std::size_t>(bloom_size) * kWordsPerBloomEntry;
     const std::uint32_t* chain = buckets + nbuckets;
 
     std::uint32_t highest = 0;

@@ -20,7 +20,7 @@ runs:
   using: composite
   steps:
     - name: Install Nix
-      uses: cachix/install-nix-action@v32
+      uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       with:
         extra_nix_config: |
           experimental-features = nix-command flakes
@@ -29,7 +29,7 @@ runs:
 
     - name: Restore Nix store cache
       id: cache
-      uses: nix-community/cache-nix-action@v7
+      uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
       with:
         # The key changes whenever the toolchain definition changes; unrelated
         # commits reuse the cache. A miss falls back to the newest cache of the
