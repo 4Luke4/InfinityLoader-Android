@@ -17,6 +17,14 @@ they drift). While the version is `0.y.z` the public API is not stable.
 - **docs:** [ADR-0009](docs/adr/0009-stock-lua-surface.md), `tools/lua/survey_engine_lua.lua` and `tools/lua/m_file_tests/`: what Lua can reach in the stock engine (4,731/3,165 Lua and 172/166 native global functions, no bound sprite/area classes, no memory or native-code primitive by name) and that `override/M_*.lua` files imported through the Data Folder are run at start-up with no ini edit or `adb` (rules, limits and error behaviour measured on patched builds; not yet run on an unmodified APK); device-measured on IWD 2.7.3.2 and PST 3.2.2.0
 - **docs:** [ADR-0008](docs/adr/0008-engine-embedded-lua.md): the engine embeds Lua 5.2.4 and exports the C API the Lua bridge needs (static analysis plus a run-time check on one device: the state is created after the loader is initialised, and `io`/`os`/`coroutine`/`package` are absent by default)
 
+### Fixed
+
+- **elf:** the GNU hash bucket array address is computed by stepping over the bloom filter in 32-bit words instead of casting an `ElfW(Addr)*` result (CodeQL `cpp/suspicious-pointer-scaling`); behaviour is unchanged
+
+### Security
+
+- **ci:** every GitHub Action is pinned to a full commit SHA (CodeQL `actions/unpinned-tag`); Dependabot keeps the pins current
+
 ## [0.1.0-alpha.4] - 2026-12-14
 
 ### Added
