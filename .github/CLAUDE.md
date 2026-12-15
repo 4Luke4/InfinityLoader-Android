@@ -7,6 +7,7 @@
 - `release.yml` is two-step (prepare PR, then publish) and must keep the guard that fails when the release has
   any asset: releases carry no binaries (EEex-Android builds the loader from the tag). Never add upload steps that publish binaries as CI artifacts either.
 - Dependabot: ecosystems must exist in GitHub's official supported list; pinned deps go in `ignore:`.
+- Actions are pinned to full commit SHAs with a `# vX.Y.Z` comment (CodeQL `actions/unpinned-tag`); Dependabot still updates them, only `ignore:` entries are frozen.
 - Run `actionlint` (via `hk check --all`) after any workflow change.
 - `codeql.yml`: advanced CodeQL setup (actions + python without a build, c-cpp via the real arm64-v8a NDK build under
   Nix). Code-scanning *default setup* must stay off or uploads are rejected. When CI is green but CodeQL c-cpp reports
