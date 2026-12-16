@@ -10,6 +10,8 @@ they drift). While the version is `0.y.z` the public API is not stable.
 
 ## [Unreleased]
 
+## [0.1.0-alpha.5] - 2026-12-16
+
 ### Added
 
 - **docs:** [ADR-0010](docs/adr/0010-lua-number-types-and-hook-collision.md): on arm64 the engine's `lua_Number` is a double and `lua_Integer` a 64-bit integer (both games, static analysis), and a second hook on an already-hooked function is refused by the loader (InvalidArgument or Unsupported depending on the first hook's patch form; tested under qemu-user), so modules inside one library must share one hook
@@ -91,7 +93,8 @@ they drift). While the version is `0.y.z` the public API is not stable.
   `resolve_symbol` and `install_hook`, so clients can use the hook engine without importing more symbols
   (ADR-0004).
 
-[Unreleased]: https://github.com/4Luke4/InfinityLoader-Android/compare/v0.1.0-alpha.4...HEAD
+[Unreleased]: https://github.com/4Luke4/InfinityLoader-Android/compare/v0.1.0-alpha.5...HEAD
+[0.1.0-alpha.5]: https://github.com/4Luke4/InfinityLoader-Android/compare/v0.1.0-alpha.4...v0.1.0-alpha.5
 [0.1.0-alpha.4]: https://github.com/4Luke4/InfinityLoader-Android/compare/v0.1.0-alpha.3...v0.1.0-alpha.4
 [0.1.0-alpha.3]: https://github.com/4Luke4/InfinityLoader-Android/compare/v0.1.0-alpha.2...v0.1.0-alpha.3
 [0.1.0-alpha.2]: https://github.com/4Luke4/InfinityLoader-Android/compare/v0.1.0-alpha.1...v0.1.0-alpha.2
